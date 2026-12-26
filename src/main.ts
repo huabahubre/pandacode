@@ -9168,9 +9168,11 @@ async function performAgentUiAction(request: AgentUiAction): Promise<unknown> {
     state.inspector = true; state.inspectorTab = 'browser'; renderInspector();
     await browserLifecycle; await active();
     if (!browserPanel) throw new Error('Browser could not be opened.');
-    return browserPanel.navigate(String(args.url));
+    return browserPanel.navigate(String(args.url), true);
   }
   if (!browserPanel || !state.inspector || state.inspectorTab !== 'browser') throw new Error('Open the browser in this task first.');
+  // Pinned sites are signed in as the user: no agent reads, clicks, moves or captures them.
+  if (browserPanel.signedIn()) throw new Error('A pinned site is open. Agents cannot see or use pinned sites. Open another page with open_browser first.');
   if (action === 'read_browser' || action === 'browser_click' || action === 'browser_type') return call('browser_inspect', {
     action: action === 'read_browser' ? 'read' : action === 'browser_click' ? 'click' : 'type',
     ...(action !== 'read_browser' ? { selector: args.selector, text: args.text } : {}),

@@ -52,6 +52,27 @@ test('agent tools open browser and return screenshot paths without sending image
   expect(replies.find((r: any) => r.requestId === 'capture').result.dataUrl).toBeUndefined();
 });
 
+test('agent tools cannot see or use a pinned site, and open it signed out', async ({ page }) => {
+  const emit = async (requestId: string, action: string, args = {}) => {
+    await page.evaluate(event => (window as any).__toolEmit(event), { requestId, action, args, sessionId: 'session-1' });
+    await expect.poll(() => page.evaluate(id => (window as any).__toolReplies.find((r: any) => r.requestId === id), requestId)).toBeTruthy();
+    return page.evaluate(id => (window as any).__toolReplies.find((r: any) => r.requestId === id), requestId);
+  };
+  await emit('open', 'open_browser', { url: 'https://example.com/' });
+  await page.getByRole('button', { name: 'Pin this site', exact: true }).click();
+  await expect(page.locator('.browser-notice')).toContainText('Pinned.');
+  for (const [action, args] of [['read_browser', {}], ['capture_browser', {}], ['browser_click', { ref: '1' }], ['browser_type', { ref: '1', text: 'x' }], ['browser_action', { action: 'reload' }]] as const) {
+    expect((await emit(action, action, args)).error, action).toContain('pinned site');
+  }
+  const touched = await page.evaluate(() => (window as any).__toolCalls.map((c: any) => c.command).filter((c: string) => ['browser_inspect', 'browser_capture', 'browser_action'].includes(c)));
+  expect(touched).toEqual([]);
+
+  await emit('again', 'open_browser', { url: 'https://example.com/' });
+  const last = await page.evaluate(() => (window as any).__toolCalls.filter((c: any) => c.command === 'browser_open').at(-1).args);
+  expect(last.keep).toBeUndefined();
+  expect((await emit('read', 'read_browser')).error).toBeFalsy();
+});
+
 test('agent tools cannot redirect the browser from a hidden task or execute an expired request', async ({ page }) => {
   await page.evaluate(() => (window as any).__toolEmit({ requestId: 'other', sessionId: 'session-2', action: 'open_browser', args: { url: 'https://example.com' } }));
   await expect.poll(() => page.evaluate(() => (window as any).__toolReplies.length)).toBe(1);

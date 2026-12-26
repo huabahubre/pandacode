@@ -160,6 +160,31 @@ test.describe('browser workspace', () => {
     await expect(browserUrl(page)).toHaveValue('http://localhost:3000/');
   });
 
+  test('pins a site to the start page, keeps its sign-in and removes it again', async ({ page }) => {
+    await openBrowser(page);
+    const pins = browserPanel(page).getByRole('region', { name: 'Pinned sites', exact: true });
+    await expect(pins).toBeHidden();
+    await navigate(page, 'example.com/docs');
+    await page.getByRole('button', { name: 'Pin this site', exact: true }).click();
+    await expect(browserPanel(page).locator('.browser-notice')).toContainText('Pinned.');
+    await expect(page.getByRole('button', { name: 'Pin this site', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    const [before, kept] = await commandCalls(page, 'browser_open');
+    expect(before.args.keep).toBeUndefined();
+    expect(kept.args).toMatchObject({ url: 'https://example.com/docs', keep: true });
+    expect(kept.args.taskId).toBeUndefined();
+
+    await page.getByRole('button', { name: 'Start page', exact: true }).click();
+    await pins.locator('.browser-server').click();
+    await expect(browserUrl(page)).toHaveValue('https://example.com/docs');
+    expect((await commandCalls(page, 'browser_open')).at(-1)!.args.keep).toBe(true);
+
+    await page.getByRole('button', { name: 'Start page', exact: true }).click();
+    await pins.getByRole('button', { name: /^Unpin / }).click();
+    await expect(pins).toBeHidden();
+    await navigate(page, 'example.com/docs');
+    expect((await commandCalls(page, 'browser_open')).at(-1)!.args.keep).toBeUndefined();
+  });
+
   test('normalizes addresses and keeps back and forward navigation in sync', async ({ page }) => {
     await openBrowser(page);
     await navigate(page, '3000');

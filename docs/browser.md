@@ -10,7 +10,18 @@ PandaCode creates one system webview only after navigation and destroys it when
 the Browser tab closes. Page content has no application IPC permissions. App menus
 and dialogs temporarily hide the guest view so native content cannot cover them.
 There is no bundled browser engine, proxy server, or idle port polling. Browser
-history and cookies are ephemeral in this first version.
+history and cookies are ephemeral, except for pinned sites.
+
+The pin in the toolbar puts the open site on the start page (`src/pinned-sites.ts`,
+kept in local storage). Every page of a pinned site's origin opens in a second
+profile, `pinned-sites` in the app's local data folder, so its sign-in lasts.
+Switching between a pinned site and any other page recreates the guest, because a
+webview cannot change profile. A pinned site has no task: agents cannot read,
+click, type, go back or capture while one is open, and `open_browser` always uses
+the ephemeral profile, even for a pinned address. Attaching an element or a
+screenshot yourself still works. Local addresses can be pinned but stay ephemeral
+and visible to agents. Unpinning keeps the site's cookies; sign out on the site to
+drop them. macOS keeps pinned sign-ins in the app's own webview store.
 
 The guest is a child webview of the main window, and Tauri only resolves a
 `WebviewWindow` for a window whose webviews all share its label. While this tab is

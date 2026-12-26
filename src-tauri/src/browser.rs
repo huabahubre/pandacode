@@ -4,7 +4,7 @@ use base64::Engine;
 use serde::{Deserialize, Serialize};
 use std::{
     sync::{
-        atomic::{AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
         Mutex,
     },
     time::Duration,
@@ -42,6 +42,8 @@ pub struct BrowserState {
     status: Mutex<BrowserStatus>,
     document: Mutex<BrowserDocument>,
     lifecycle: tokio::sync::Mutex<()>,
+    /// The open guest uses the profile that keeps pinned sites signed in.
+    kept: AtomicBool,
     view_generation: AtomicU64,
     load_generation: AtomicU64,
     generation: AtomicU64,
@@ -297,6 +299,7 @@ pub async fn browser_open(
     url: String,
     bounds: BrowserBounds,
     task_id: Option<String>,
+    keep: Option<bool>,
 ) -> Result<BrowserStatus> {
     guard(&caller)?;
     let url = app
@@ -305,13 +308,24 @@ pub async fn browser_open(
     let window = caller.window();
     let bounds = bounded(bounds, &window)?;
     let state = app.state::<BrowserState>();
+    let keep = keep.unwrap_or(false);
     let _lifecycle = state.lifecycle.lock().await;
     {
         let mut document = state.document.lock().map_err(|_| "Browser document is unavailable.")?;
         document.invalidate();
-        document.task_id = task_id;
+        // A pinned site belongs to no task, so no agent action can be approved on it.
+        document.task_id = task_id.filter(|_| !keep);
     }
     cancel_pick(&app);
+    // A guest cannot change profile, so switching between pinned and other pages recreates it.
+    if state.kept.load(Ordering::SeqCst) != keep {
+        if let Some(view) = app.get_webview(LABEL) {
+            state.view_generation.fetch_add(1, Ordering::SeqCst);
+            view.close().map_err(|e| e.to_string())?;
+            crate::memory_release::evict(&app, LABEL);
+        }
+        state.kept.store(keep, Ordering::SeqCst);
+    }
     update(&app, |s| {
         s.url = url.to_string();
         s.title = url.host_str().unwrap_or_default().into();
@@ -325,8 +339,15 @@ pub async fn browser_open(
     } else {
         let generation = state.view_generation.fetch_add(1, Ordering::SeqCst) + 1;
         let nav_app = app.clone();
-        let builder = tauri::webview::WebviewBuilder::new(LABEL, tauri::WebviewUrl::External(url))
-            .incognito(true)
+        let mut builder = tauri::webview::WebviewBuilder::new(LABEL, tauri::WebviewUrl::External(url));
+        if keep {
+            // Its own folder: pinned sites share no cookies with the app's webview.
+            // ponytail: macOS ignores this folder and uses the app's store; add data_store_identifier when needed there.
+            let profile = app.path().app_local_data_dir().map_err(|e| e.to_string())?.join("pinned-sites");
+            builder = builder.data_directory(profile);
+        }
+        let builder = builder
+            .incognito(!keep)
             .devtools(false)
             .initialization_script(DOCUMENT_INITIALIZER)
             .on_navigation(move |url| {

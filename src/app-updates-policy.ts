@@ -19,9 +19,9 @@ export const CHECK_EVERY = 6 * 60 * 60 * 1000;
 /** A downloaded update installs after this long without input, when no agent is working. */
 export const IDLE_BEFORE_RESTART = 2 * 60 * 1000;
 
-/** The saved preference; the old boolean saved 'on'/'off', and unset meant automatic. */
+/** The saved preference. Fork: off unless chosen, so nothing replaces this build by itself. */
 export function parseUpdateMode(saved: string | null): UpdateMode {
-  return saved === 'off' || saved === 'notify' ? saved : 'automatic';
+  return saved === 'automatic' || saved === 'notify' ? saved : 'off';
 }
 
 /** Whether a found update downloads by itself. A copy that can't install in place (a

@@ -56,7 +56,7 @@ function previewState(): UpdateState {
 export function startAppUpdates(host: UpdatesHost): AppUpdates {
   const listeners = new Set<() => void>();
   let state: UpdateState = nativeDesktop ? { kind: 'idle' } : preview ? previewState() : { kind: 'off' };
-  let mode: UpdateMode = (() => { try { return parseUpdateMode(localStorage.getItem(KEY)); } catch { return 'automatic' as const; } })();
+  let mode: UpdateMode = (() => { try { return parseUpdateMode(localStorage.getItem(KEY)); } catch { return 'off' as const; } })();
   // Until the native answer arrives nothing has been checked, so nothing can install.
   let installable = preview && state.kind !== 'off', approved = false, running = '';
   /** Tells the Rust side (app_updates.rs, shared with a paired phone's host.updateStatus) what this

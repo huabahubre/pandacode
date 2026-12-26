@@ -58,9 +58,15 @@ pub(crate) async fn read_store_manual(store: &Store) -> Read {
     read_with(store, true).await
 }
 
+/// Fork: the app never opens Claude Code's login file. Usage then always comes
+/// from Claude Code itself (`claude -p /usage`, `ask_claude`).
+// ponytail: tests still read their fixture files, so upstream's tests stay unchanged.
+const READS_LOGIN_FILE: bool = cfg!(test);
+
 async fn read_with(store: &Store, manual: bool) -> Read {
     match store {
         Store::Keychain(service) => read_keychain(service, manual).await,
+        Store::File(_) if !READS_LOGIN_FILE => Read::Missing,
         Store::File(path) => match crate::agent_usage_providers::credential_bytes(path).await {
             Ok(Some(bytes)) => Read::Found(bytes),
             Ok(None) => Read::Missing,

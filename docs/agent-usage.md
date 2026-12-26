@@ -83,6 +83,8 @@ OpenCode authentication content takes precedence over its saved file, and saved 
 
 ## Claude Code logins
 
+In this fork the login file is never opened: on Windows and Linux usage always comes from `claude -p /usage` (at most once every 15 minutes, plus one run when you press Refresh).
+
 PandaCode reads the login Claude Code itself uses (its Keychain item on macOS, else `<config>/.credentials.json`), read only: it never writes Claude Code's credentials or calls its token endpoint. When usage can't be read, it may run the user's own Claude Code once, `claude -p /usage --output-format json --safe-mode --no-session-persistence --tools "" --max-turns 1` (a local command with every tool off and one turn at most: no model call, nothing billed; `--max-turns` is accepted though not listed in `claude --help`). This lets Claude Code refresh and save its own login if it needs to; it may answer from its own snapshot instead. Claude Code serialises its refresh with a lock in its config folder (`.oauth_refresh.lock`, a folder it touches every 5 s and counts stale after 60 s; checked in 2.1.322), so a run PandaCode starts never races an interactive session: while that lock was touched in the last 60 s, PandaCode starts no run and reads the store again instead. The setting is **Let PandaCode ask Claude Code for usage when it can’t read it** (Settings → Providers → Claude Code, on by default).
 
 | Situation | What PandaCode does | What the card shows |

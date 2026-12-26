@@ -9,7 +9,7 @@ async function desktop(t, candidate = null, call = async () => false) {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'], now: 1_000_000 });
   const globals = {
     window: { setTimeout, clearTimeout, setInterval: t.mock.fn(setInterval), clearInterval },
-    localStorage: { getItem: () => null, setItem() {} },
+    localStorage: { getItem: () => 'automatic', setItem() {} },
     addEventListener(name, listener) { if (name === "keydown") window.input = listener; }, candidate, updaterCall: call,
   };
   for (const [key, value] of Object.entries(globals)) {
@@ -115,13 +115,13 @@ test('a downloaded update restarts only when no agent works and the user stepped
   assert.equal(readyToRestart(true, now - 60 * 60_000, now), false);
 });
 
-test('the old boolean preference keeps its behavior', () => {
-  assert.equal(parseUpdateMode(null), 'automatic');
-  assert.equal(parseUpdateMode('on'), 'automatic');
+test('updates stay off unless a mode was chosen', () => {
+  assert.equal(parseUpdateMode(null), 'off');
+  assert.equal(parseUpdateMode('on'), 'off');
   assert.equal(parseUpdateMode('off'), 'off');
   assert.equal(parseUpdateMode('notify'), 'notify');
   assert.equal(parseUpdateMode('automatic'), 'automatic');
-  assert.equal(parseUpdateMode('junk'), 'automatic');
+  assert.equal(parseUpdateMode('junk'), 'off');
 });
 
 test('only Automatic on an installable copy downloads by itself', () => {

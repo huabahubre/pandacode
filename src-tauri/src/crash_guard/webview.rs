@@ -197,7 +197,7 @@ fn report(label: &str, reason: &str, action: &str, now: u64) {
 
 /// What the restart dialog says. "Not Now" leaves the blank window as it is, so the message
 /// names the way back: quitting and reopening.
-const RESTART_MESSAGE: &str = "PandaCode's window keeps failing. Restarting usually fixes it but stops running agents. Not Now keeps the window blank until you quit and reopen.";
+const RESTART_MESSAGE: &str = "WahCode's window keeps failing. Restarting usually fixes it but stops running agents. Not Now keeps the window blank until you quit and reopen.";
 
 /// The window's content keeps failing: ask, then restart through the normal quit path (a
 /// deliberate exit, so the guard does not count it as a crash).
@@ -209,9 +209,9 @@ fn offer_restart(app: &tauri::AppHandle, confirmed: impl FnOnce() + Send + 'stat
     if ASKING.swap(true, Ordering::AcqRel) { return; }
     app.dialog()
         .message(RESTART_MESSAGE)
-        .title("PandaCode needs to restart")
+        .title("WahCode needs to restart")
         .kind(MessageDialogKind::Warning)
-        .buttons(MessageDialogButtons::OkCancelCustom("Restart PandaCode".into(), "Not Now".into()))
+        .buttons(MessageDialogButtons::OkCancelCustom("Restart WahCode".into(), "Not Now".into()))
         .show(move |restart| {
             ASKING.store(false, Ordering::Release);
             if restart {

@@ -276,7 +276,7 @@ test('identifies sample data and renders the desktop workspace without runtime e
   page.on('pageerror', error => errors.push(error.message));
   await page.reload();
   await expect(page).toHaveTitle('PandaCode');
-  await expect(page.locator('.brand')).toHaveText('PandaCode');
+  await expect(page.locator('.brand')).toHaveText('WahCode');
   await expect(page.getByText('Browser preview · sample data', { exact: true })).toBeVisible();
   await expect(page.locator('.task-item.selected .task-title')).toHaveText('Make search feel instant');
   await expect(page.locator('#task-heading')).toHaveCount(0);

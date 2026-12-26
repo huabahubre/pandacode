@@ -1,23 +1,22 @@
-/* The mobile mark, with a compact panda for a narrow desktop title bar. */
+/* The mobile mark as a red panda, with a compact panda for a narrow desktop title bar. */
 .desktop-brand,
 .desktop-brand-launch{
-  --brand-fur:var(--bg);
-  --brand-patch:var(--text);
+  --brand-fur:color-mix(in srgb,var(--ds-tone-full),var(--danger) 60%);
+  --brand-cream:var(--bg);
+  --brand-patch:color-mix(in srgb,var(--brand-fur),var(--text) 60%);
   --brand-pupil:var(--text);
-  --brand-shade:color-mix(in srgb,var(--bg),var(--text) 8%);
-  --brand-belly:color-mix(in srgb,var(--bg),var(--text) 5%);
-  --brand-rim:color-mix(in srgb,var(--bg),var(--text) 11%);
-  --brand-ear-rim:var(--brand-patch);
+  --brand-shade:color-mix(in srgb,var(--brand-fur),var(--text) 14%);
+  --brand-belly:var(--brand-patch);
+  --brand-rim:var(--brand-shade);
+  --brand-ear-rim:var(--brand-fur);
   color:var(--text);
 }
 html[data-theme=dark] :is(.desktop-brand,.desktop-brand-launch){
-  --brand-fur:var(--ds-primary-bg);
-  --brand-patch:color-mix(in srgb,var(--bg),var(--text) 29%);
+  --brand-cream:var(--ds-primary-bg);
+  --brand-patch:color-mix(in srgb,var(--brand-fur),var(--bg) 60%);
   --brand-pupil:var(--bg);
-  --brand-shade:color-mix(in srgb,var(--brand-fur),var(--bg) 12%);
-  --brand-belly:var(--brand-fur);
+  --brand-shade:color-mix(in srgb,var(--brand-fur),var(--bg) 14%);
   --brand-rim:transparent;
-  --brand-ear-rim:color-mix(in srgb,var(--brand-patch),var(--brand-fur) 35%);
 }
 .sidebar>.brand>.brand-name.desktop-brand{
   position:relative;flex:none;width:var(--brand-width,95px);height:calc(44px * var(--brand-scale,.7));
@@ -44,14 +43,14 @@ html[data-theme=dark] :is(.desktop-brand,.desktop-brand-launch){
 .desktop-brand-panda{position:absolute;left:0;top:0;width:22px;height:22px;overflow:visible;transform-origin:50% 100%;pointer-events:none}
 .panda-ink{fill:var(--brand-patch)}
 .panda-fur{fill:var(--brand-fur)}
+.panda-cream{fill:var(--brand-cream)}
 .panda-pupil{fill:var(--brand-pupil)}
 .panda-belly{fill:var(--brand-belly)}
 .panda-shade{fill:var(--brand-shade)}
 .panda-rim{fill:var(--brand-rim)}
 .panda-ear-rim{fill:var(--brand-ear-rim)}
-.panda-shine{fill:var(--brand-fur);opacity:.75}
-.panda-blush{fill:var(--ds-tone-worktree);opacity:.65}
-.panda-mouth{fill:none;stroke:var(--brand-patch);stroke-width:.7;stroke-linecap:round}
+.panda-shine{fill:var(--brand-cream);opacity:.12}
+.panda-mouth{fill:none;stroke:var(--brand-pupil);stroke-width:.7;stroke-linecap:round}
 .desktop-brand-launch{position:fixed;left:0;top:0;z-index:1000;width:var(--brand-width,130px);height:44px;pointer-events:none;transform-origin:0 0;--launch-plate:1}
 .desktop-brand-launch::before{
   content:"";position:absolute;left:-16px;top:-25px;width:calc(var(--brand-width,130px) + 32px);height:82px;
@@ -72,7 +71,7 @@ html[data-theme=dark] :is(.desktop-brand,.desktop-brand-launch){
 @media(max-width:650px){html[data-native-platform] .sidebar>.brand>.brand-name.desktop-brand,.sidebar>.brand>.brand-name.desktop-brand{display:none}}
 @media(prefers-reduced-motion:reduce){.desktop-brand-launch{display:none}}
 @media(forced-colors:active){
-  :is(.desktop-brand,.desktop-brand-launch){--brand-fur:Canvas;--brand-patch:CanvasText;--brand-pupil:CanvasText;--brand-belly:Canvas;--brand-rim:CanvasText;--brand-shade:Canvas;--brand-ear-rim:CanvasText;color:CanvasText}
+  :is(.desktop-brand,.desktop-brand-launch){--brand-fur:Canvas;--brand-cream:Canvas;--brand-patch:CanvasText;--brand-pupil:CanvasText;--brand-belly:Canvas;--brand-rim:CanvasText;--brand-shade:Canvas;--brand-ear-rim:CanvasText;color:CanvasText}
   .desktop-brand-letter::after,.desktop-brand-launch{display:none}
-  .panda-blush,.panda-shine{display:none}
+  .panda-shine{display:none}
 }

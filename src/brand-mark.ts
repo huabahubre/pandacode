@@ -7,9 +7,11 @@ import { onWindowFocus, windowFocused } from './window-focus.ts';
 import { typingRecently, typingSessionWait } from './stream-priority.ts';
 import { onReducedMotionChange, prefersReducedMotion } from './reduced-motion';
 
-const WORD = 'PandaCode';
+const WORD = 'WahCode';
+/** The shared motion perches on letters of the nine-letter upstream word; the same letters of this word sit two places earlier. */
+const SHIFT = 2;
 const SCALE = 0.7;
-const TONES = ['team', 'plan', 'remote', 'edit', 'team', 'saver', 'plan', 'team', 'worktree'];
+const TONES = ['team', 'plan', 'remote', 'saver', 'plan', 'team', 'worktree'];
 interface Span { left: number; width: number }
 
 /** Keep the word readable; a tight title bar gets a full-size panda instead. */
@@ -23,9 +25,9 @@ export function desktopBrandFit(available: number, width: number, height: number
 /** Perches follow the actual glyph advances and ascenders on this platform. */
 export function desktopBrandLayout(spans: readonly Span[], ascents: readonly number[], baseline: number) {
   const centre = (i: number) => spans[i].left + spans[i].width / 2;
-  const end = spans[8].left + spans[8].width;
-  const px = [end + REST_GAP + HALF_WIDTH, centre(7) + PERCH_OFFSET_D, centre(5)];
-  return { px, ph: [0, ascents[7] - SINK, ascents[5] - SINK], passes: passTimes(spans.map((_, i) => centre(i)), px), baseline, width: px[0] + HALF_WIDTH + 2 };
+  const end = spans[8 - SHIFT].left + spans[8 - SHIFT].width;
+  const px = [end + REST_GAP + HALF_WIDTH, centre(7 - SHIFT) + PERCH_OFFSET_D, centre(5 - SHIFT)];
+  return { px, ph: [0, ascents[7 - SHIFT] - SINK, ascents[5 - SHIFT] - SINK], passes: passTimes([...Array<number>(SHIFT).fill(0), ...spans.map((_, i) => centre(i))], px).slice(SHIFT), baseline, width: px[0] + HALF_WIDTH + 2 };
 }
 
 /** A missing destination clears in place; it must never fly to a hidden sidebar's zero rect. */
@@ -79,17 +81,19 @@ function makeMark() {
         <rect data-part="armR" class="panda-ink" x="15.6" y="13.4" width="4" height="4" rx="2"/>
       </g>
       <g data-part="head">
-        <g data-part="earL"><circle class="panda-ear-rim" cx="4.9" cy="3.9" r="3.5"/><circle class="panda-ink" cx="4.9" cy="3.9" r="3"/></g>
-        <g data-part="earR"><circle class="panda-ear-rim" cx="17.1" cy="3.9" r="3.5"/><circle class="panda-ink" cx="17.1" cy="3.9" r="3"/></g>
+        <g data-part="earL"><circle class="panda-ear-rim" cx="4.9" cy="3.9" r="3.5"/><circle class="panda-cream" cx="4.9" cy="3.9" r="3"/><circle class="panda-ink" cx="5.4" cy="4.4" r="1.7"/></g>
+        <g data-part="earR"><circle class="panda-ear-rim" cx="17.1" cy="3.9" r="3.5"/><circle class="panda-cream" cx="17.1" cy="3.9" r="3"/><circle class="panda-ink" cx="16.6" cy="4.4" r="1.7"/></g>
         <rect class="panda-rim" x="-.1" y="1.4" width="22.2" height="16.7" rx="8.35"/>
         <g clip-path="url(#${id})"><rect class="panda-shade" x=".5" y="2" width="21" height="15.5" rx="7.75"/>
           <circle data-part="shade" class="panda-fur" cx="8.5" cy="7.5" r="11"/><circle data-part="shine" class="panda-shine" cx="6.1" cy="6.4" r="3"/>
           <g data-part="face">
-            <g data-part="eyeL"><rect class="panda-ink" x="3.5" y="6.8" width="5.6" height="7" rx="2.8" transform="rotate(30 6.3 10.3)"/><circle class="panda-pupil" cx="6.9" cy="10.6" r="1.1"/><circle class="panda-fur" cx="6.5" cy="10.2" r=".5"/></g>
-            <g data-part="eyeR"><rect class="panda-ink" x="12.9" y="6.8" width="5.6" height="7" rx="2.8" transform="rotate(-30 15.7 10.3)"/><circle class="panda-pupil" cx="15.1" cy="10.6" r="1.1"/><circle class="panda-fur" cx="14.7" cy="10.2" r=".5"/></g>
-            <ellipse class="panda-blush" cx="3.3" cy="13.8" rx="1.8" ry="1"/><ellipse class="panda-blush" cx="18.7" cy="13.8" rx="1.8" ry="1"/>
-            <rect class="panda-ink" x="9.3" y="12.8" width="3.4" height="2.1" rx="1.05"/>
-            <path class="panda-mouth" d="M9.3 14.6q.15 1.5 1.7 .3q1.55 1.2 1.7-.3"/>
+            <ellipse class="panda-cream" cx="3.2" cy="12.4" rx="3.1" ry="3.4"/><ellipse class="panda-cream" cx="18.8" cy="12.4" rx="3.1" ry="3.4"/>
+            <ellipse class="panda-cream" cx="7" cy="6.2" rx="1.6" ry="1"/><ellipse class="panda-cream" cx="15" cy="6.2" rx="1.6" ry="1"/>
+            <ellipse class="panda-cream" cx="11" cy="14.4" rx="3.9" ry="2.9"/>
+            <g data-part="eyeL"><circle class="panda-pupil" cx="6.9" cy="10.3" r="1.6"/><circle class="panda-cream" cx="7.4" cy="9.8" r=".5"/></g>
+            <g data-part="eyeR"><circle class="panda-pupil" cx="15.1" cy="10.3" r="1.6"/><circle class="panda-cream" cx="14.6" cy="9.8" r=".5"/></g>
+            <rect class="panda-pupil" x="9.3" y="12.4" width="3.4" height="2.1" rx="1.05"/>
+            <path class="panda-mouth" d="M9.3 14.4q.15 1.5 1.7 .3q1.55 1.2 1.7-.3"/>
           </g>
         </g>
       </g>
@@ -105,7 +109,7 @@ function measure(mark: Mark) {
   const context = document.createElement('canvas').getContext('2d');
   if (context) context.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
   const ascents = [...WORD].map(char => context?.measureText(char).actualBoundingBoxAscent || 14);
-  const baseline = BOX_HEIGHT / 2 + (context?.measureText('PC').actualBoundingBoxAscent || 14) / 2;
+  const baseline = BOX_HEIGHT / 2 + (context?.measureText('WC').actualBoundingBoxAscent || 14) / 2;
   mark.word.style.top = `${baseline - mark.baseline.offsetTop}px`;
   const spans = mark.letters.map(el => ({ left: el.offsetLeft, width: el.offsetWidth }));
   return { ...desktopBrandLayout(spans, ascents, baseline), spans };
@@ -150,11 +154,11 @@ function drawHeader(mark: Mark, layout: Layout, t: number, trickAt = 0) {
   const p = pose(compact ? 0 : t, layout.px, layout.ph), q = trick(trickAt);
   mark.letters.forEach((el, i) => {
     const state = letter(t, layout.passes[i]);
-    const perch = PERCH_LETTER.indexOf(i as (typeof PERCH_LETTER)[number]);
+    const perch = PERCH_LETTER.indexOf(i + SHIFT as (typeof PERCH_LETTER)[number]);
     style(el, 'transform', `translateY(${state.dip * DIP}px)`);
     style(el, '--brand-wipe', `${100 * (1 - Math.max(state.glow, perch < 0 ? 0 : perchGlow(t, perch)))}%`);
   });
-  const press = p.grounded && p.perch !== 0 ? letter(t, layout.passes[PERCH_LETTER[p.perch]]).dip * DIP : 0;
+  const press = p.grounded && p.perch !== 0 ? letter(t, layout.passes[PERCH_LETTER[p.perch] - SHIFT]).dip * DIP : 0;
   drawPanda(mark, { ...p, sy: p.sy * q.sy * (1 + .04 * p.breath), earsL: p.earsL + q.earsL, earsR: p.earsR + q.earsR,
     earsOut: p.earsOut + q.earsOut, tuck: p.tuck + q.tuck, nod: p.nod + q.nod, arms: Math.max(p.arms, q.arms), brace: Math.max(p.brace, q.brace) },
   (compact ? 16 : p.x) + q.drift, layout.baseline - p.feet - q.lift * TRICK_JUMP + press + p.bob + q.bob, 1, q.spin);
@@ -259,11 +263,11 @@ export function mountDesktopBrand(host: HTMLElement): void {
       drawPanda(l.mark, { ...p, sy: lerp(p.sy, 1, calm), blink: p.blink * (1 - calm) }, p.x / WORD_SCALE, p.y / WORD_SCALE + p.bob, p.scale / WORD_SCALE);
       l.mark.letters.forEach((el, i) => {
         const rise = lerp(letterRise(t, l.starts[i]), 1, calm);
-        const at = i === l.pushed ? LAUNCH : i >= 7 ? LAND : undefined;
+        const at = i === l.pushed ? LAUNCH : i >= 7 - SHIFT ? LAND : undefined;
         const dip = at === undefined ? 0 : answer(t - at).dip * DIP * (1 - calm);
         el.style.opacity = String(letterOpacity(t, l.starts[i]));
         el.style.transform = `translateY(${(1 - rise) * 8 + dip}px) scale(${1 - .35 * (1 - rise)})`;
-        el.style.setProperty('--brand-wipe', `${100 * (1 - letterTone(t, l.starts[i], i === 8))}%`);
+        el.style.setProperty('--brand-wipe', `${100 * (1 - letterTone(t, l.starts[i], i === 8 - SHIFT))}%`);
       });
       // The destination is read at the handoff, never per frame; geometry changes dismiss the flight.
       if (h > 0 && !l.flying) { l.target = target(); l.flying = true; }

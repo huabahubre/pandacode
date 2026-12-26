@@ -63,8 +63,8 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 /// on (the menu bar counterpart of the stop hotkey: it stops what agents are doing now, and
 /// computer use stays on).
 fn menu(app: &AppHandle, computer_use: bool) -> tauri::Result<Menu<tauri::Wry>> {
-    let show = MenuItem::with_id(app, "show", "Open PandaCode", true, None::<&str>)?;
-    let quit = MenuItem::with_id(app, "quit", "Quit PandaCode", true, None::<&str>)?;
+    let show = MenuItem::with_id(app, "show", "Open WahCode", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "Quit WahCode", true, None::<&str>)?;
     if computer_use {
         let stop = MenuItem::with_id(app, STOP_COMPUTER, "Stop computer actions", true, None::<&str>)?;
         return Menu::with_items(app, &[&stop, &show, &quit]);
@@ -84,9 +84,10 @@ pub(crate) fn sync_computer(app: &AppHandle) {
 pub(crate) fn setup(app: &AppHandle) -> tauri::Result<()> {
     let menu = menu(app, crate::computer::settings().enabled)?;
     TrayIconBuilder::with_id(ID)
-        .icon(Image::from_bytes(include_bytes!("../icons/tray-template@2x.png"))?)
+        // Only the macOS menu bar recolours a template; the black shape would vanish on a dark Windows taskbar.
+        .icon(Image::from_bytes(if cfg!(target_os = "macos") { include_bytes!("../icons/tray-template@2x.png").as_slice() } else { include_bytes!("../icons/32x32.png") })?)
         .icon_as_template(true)
-        .tooltip("PandaCode")
+        .tooltip("WahCode")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(on_menu)
@@ -277,7 +278,7 @@ fn toggle(app: &AppHandle, rect: Rect) -> tauri::Result<()> {
         open(app, &window, rect)
     } else {
         let window = tauri::WebviewWindowBuilder::new(app, LABEL, tauri::WebviewUrl::App("index.html?view=tray".into()))
-            .title("PandaCode")
+            .title("WahCode")
             .inner_size(WIDTH, 420.0)
             .resizable(false)
             .decorations(false)

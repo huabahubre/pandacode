@@ -79,7 +79,7 @@ test.describe('desktop pandas', () => {
     await expect(brand(page)).not.toHaveAttribute('data-brand-launch');
     await expect(brand(page)).toBeVisible();
     await expect.poll(() => stageOpacity(page)).toBe('1');
-    await expect(brand(page)).toHaveText('PandaCode');
+    await expect(brand(page)).toHaveText('WahCode');
   });
 
   test('passive pointer movement leaves the startup panda running', async ({ page }) => {
@@ -145,7 +145,7 @@ test.describe('desktop pandas', () => {
       await expect(page.locator('html')).toHaveAttribute('data-native-platform', platform);
       await expect.poll(() => page.locator('.sidebar').evaluate(node => node.getBoundingClientRect().width), { timeout: 15_000 }).toBe(width);
       await expect(brand(page)).toBeVisible();
-      await expect(page.locator('.brand-name')).toHaveText('PandaCode');
+      await expect(page.locator('.brand-name')).toHaveText('WahCode');
       await expect(brand(page)).toHaveAttribute('data-tauri-drag-region', 'false');
       await expect(page.locator('.brand')).toHaveAttribute('data-tauri-drag-region', '');
       // The drawn mark (word and panda, which overflow the button box) must clear every neighbour.

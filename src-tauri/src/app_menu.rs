@@ -33,7 +33,7 @@ const QUIT_ID: &str = "pandacode-app-quit";
 const QUIT_ACCELERATOR: &str = "CmdOrCtrl+Q";
 /// The app menu's always-visible way back to a hidden main window, directly above Quit (#663).
 const OPEN_ID: &str = "pandacode-app-open";
-const OPEN_TITLE: &str = "Open PandaCode";
+const OPEN_TITLE: &str = "Open WahCode";
 /// The items replacing every predefined Close Window; the first of them keeps Cmd+W (#663).
 const HIDE_ID: &str = "pandacode-app-hide-window";
 const HIDE_TITLE: &str = "Close Window";

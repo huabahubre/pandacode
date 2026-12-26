@@ -5,12 +5,12 @@
 //! no crash history. `serve` does the same in `headless::startup_failed`, without a dialog.
 
 /// The dialog's title, and the start of the line on stderr.
-const TITLE: &str = "PandaCode could not start";
+const TITLE: &str = "WahCode could not start";
 /// The first line of the Linux helpers' text, whose title some of them never show.
-const LEAD: &str = "PandaCode could not start.";
+const LEAD: &str = "WahCode could not start.";
 /// The advice under the reason, followed by the data folder. Setup errors are plain text with
 /// no kind to tell causes apart, so the advice is one that holds for every cause.
-const ADVICE: &str = "If this keeps happening, check PandaCode's data folder:";
+const ADVICE: &str = "If this keeps happening, check WahCode's data folder:";
 
 /// The raw error as a sentence: first letter capitalised, ending punctuation added if missing.
 fn sentence(error: &str) -> String {
@@ -112,15 +112,15 @@ mod tests {
         assert_eq!(code, 1);
         assert_eq!(*steps.borrow(), [
             "exit",
-            "show The database is corrupt.\n\nIf this keeps happening, check PandaCode's data folder:\n/data/ai.pandacode.desktop",
+            "show The database is corrupt.\n\nIf this keeps happening, check WahCode's data folder:\n/data/ai.pandacode.desktop",
             // The Linux helpers' text: no data folder in another program's arguments.
-            "note PandaCode could not start.\nThe database is corrupt.",
+            "note WahCode could not start.\nThe database is corrupt.",
         ]);
     }
 
     #[test]
     fn the_body_never_repeats_the_title() {
-        assert_eq!(body("a corrupt database", Some(std::path::Path::new("/data"))), "A corrupt database.\n\nIf this keeps happening, check PandaCode's data folder:\n/data");
+        assert_eq!(body("a corrupt database", Some(std::path::Path::new("/data"))), "A corrupt database.\n\nIf this keeps happening, check WahCode's data folder:\n/data");
         assert_eq!(body("a corrupt database", None), "A corrupt database.");
         for dir in [Some(std::path::Path::new("/data")), None] {
             let text = body("a corrupt database", dir);
@@ -139,7 +139,7 @@ mod tests {
     #[test]
     fn the_linux_note_uses_the_first_program_found_with_the_text_as_one_argument() {
         use std::path::PathBuf;
-        let body = "PandaCode could not start.\n<bad> & 'quoted' $(x)";
+        let body = "WahCode could not start.\n<bad> & 'quoted' $(x)";
         let found = |names: &'static [&'static str]| move |name: &str| names.contains(&name).then(|| PathBuf::from(format!("/usr/bin/{name}")));
         let (program, args) = notifier(body, found(&["zenity", "kdialog", "notify-send"])).unwrap();
         assert_eq!(program, PathBuf::from("/usr/bin/zenity"));

@@ -1,9 +1,13 @@
-# PandaCode
+# WahCode
 
 This is a fork of PandaCode: https://github.com/aicodeking/pandacode
 
 Differences: the app never opens Claude Code's login file (usage comes from
-`claude -p /usage`), and updates are off unless you turn them on.
+`claude -p /usage`), updates are off unless you turn them on, and the packaged
+app is called WahCode and wears a red panda ("wah" is another name for it). The
+source, the data folder and the upstream services keep the name PandaCode, so
+upstream changes still merge and existing data stays where it is; see
+`src/brand-name.ts`.
 
 A small, native desktop workspace for coding agents. PandaCode runs the coding
 CLIs you already use — **Claude Code, Codex, Kimi Code, OpenCode, GLM Coding

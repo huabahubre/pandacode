@@ -61,7 +61,7 @@ export interface TerminalEvent { terminalId: string; data: string; exit?: boolea
 export interface Metrics { coreRssBytes: number; activeAgents: number; activeTerminals: number; databaseBytes: number; }
 export interface LocalServer { port: number; process: string; url: string; }
 export interface BrowserBounds { x: number; y: number; width: number; height: number; }
-export interface BrowserStatus { url: string; title: string; loading: boolean; canGoBack: boolean; canGoForward: boolean; picking: boolean; }
+export interface BrowserStatus { url: string; title: string; loading: boolean; canGoBack: boolean; canGoForward: boolean; picking: boolean; /** The page uses the profile that keeps pinned sites signed in. */ kept: boolean; }
 export interface BrowserElement { url: string; title: string; selector: string; tag: string; text: string; html: string; bounds: BrowserBounds; }
 export interface BrowserScreenshot { id: string; name: string; path: string; mimeType: string; url: string; title: string; width: number; height: number; dataUrl: string; }
 export type BrowserAttachment = ({ kind: 'element'; id: string } & BrowserElement) | ({ kind: 'screenshot' } & BrowserScreenshot);

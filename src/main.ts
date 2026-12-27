@@ -261,6 +261,7 @@ const state = {
   git: null as GitStatus | null, jj: null as JjStatus | null, files: [] as FileEntry[], openFolders: new Set<string>(), folderFiles: new Map<string, FileEntry[]>(), gitError: '', filesError: '', inspectorLoading: false,
   selectedFile: '', selectedContent: '', selectedKind: '' as '' | 'diff', selectedStaged: false, filePreviewLoading: false,
   browserUrl: '',
+  browserKept: false,
   attachments: [] as string[], drafts: new PersistedDrafts(localStorage, Date.now, browserDraftTimer), defaultProvider: (localStorage.getItem('pandacode.defaultProvider') ?? localStorage.getItem('pandacode.provider') ?? 'claude') as ProviderId,
   browserAttachments: new Map<string, BrowserAttachment[]>(),
   moodboardAttachments: new Map<string, { id: string; projectId: string; name: string }[]>(),
@@ -386,7 +387,7 @@ function chooseInspector(open: boolean): boolean {
   syncNativeBootPreferences();
   return open;
 }
-type ThreadPanel = { workspace: string; tab: typeof state.inspectorTab; folders: string[]; file: string; kind: typeof state.selectedKind; staged: boolean; context?: FileLinkContext; browserUrl: string };
+type ThreadPanel = { workspace: string; tab: typeof state.inspectorTab; folders: string[]; file: string; kind: typeof state.selectedKind; staged: boolean; context?: FileLinkContext; browserUrl: string; browserKept: boolean };
 const threadPanels = new Map<string, ThreadPanel>();
 const teams = new Map<string, TeamSnapshot | null>();
 let teamEventsDuringBoot: Set<string> | undefined = new Set();
@@ -2264,7 +2265,7 @@ configureFileLinks({
 function saveThreadPanel(): void {
   finishPendingDraftOpen();
   if (!state.sessionId || deletedSessions.has(state.sessionId)) return;
-  threadPanels.set(state.sessionId, { workspace: workspaceKey(), tab: state.inspectorTab, folders: [...state.openFolders], file: state.selectedFile, kind: state.selectedKind, staged: state.selectedStaged, context: selectedFileContext && { ...selectedFileContext }, browserUrl: state.browserUrl });
+  threadPanels.set(state.sessionId, { workspace: workspaceKey(), tab: state.inspectorTab, folders: [...state.openFolders], file: state.selectedFile, kind: state.selectedKind, staged: state.selectedStaged, context: selectedFileContext && { ...selectedFileContext }, browserUrl: state.browserUrl, browserKept: state.browserKept });
 }
 function restoreThreadPanel(task?: Session, keepWorkspace = false): void {
   if (keepWorkspace) {
@@ -2278,7 +2279,7 @@ function restoreThreadPanel(task?: Session, keepWorkspace = false): void {
   state.inspector = inspectorShown();
   state.inspectorTab = saved?.tab && inspectorTabs.open.includes(saved.tab) ? saved.tab : threadDefault(inspectorTabs); state.openFolders = new Set(sameWorkspace ? saved?.folders : []);
   state.selectedFile = sameWorkspace ? saved?.file ?? '' : ''; state.selectedKind = sameWorkspace ? saved?.kind ?? '' : ''; state.selectedStaged = saved?.staged ?? false;
-  state.browserUrl = sameWorkspace ? saved?.browserUrl ?? '' : ''; selectedFileContext = sameWorkspace && saved?.context ? { ...saved.context } : undefined;
+  state.browserUrl = sameWorkspace ? saved?.browserUrl ?? '' : ''; state.browserKept = sameWorkspace && Boolean(saved?.browserKept); selectedFileContext = sameWorkspace && saved?.context ? { ...saved.context } : undefined;
   fileTabs.show(state.sessionId, workspaceKey());
   state.filePreviewLoading = Boolean(state.selectedKind);
 }
@@ -2301,7 +2302,7 @@ function clearWorkspaceInspector(render = true): void {
   ++inspectorRequest; ++fileRequest;
   state.git = null; noteChangedPaths([]); state.files = []; state.gitError = ''; state.filesError = ''; state.inspectorLoading = Boolean(state.projectId);
   state.openFolders = new Set(); state.folderFiles = new Map(); state.selectedFile = ''; state.selectedContent = ''; state.selectedKind = ''; state.filePreviewLoading = false;
-  state.browserUrl = '';
+  state.browserUrl = ''; state.browserKept = false;
   selectedFileContext = undefined;
   if (render) renderInspector();
 }
@@ -9137,14 +9138,14 @@ function syncBrowserPanel(): void {
     const panel = await mountBrowser(mount, {
       taskId: owner && !isPendingDraft(owner) ? owner : undefined,
       task: () => state.sessionId === owner && session() && !isPendingDraft(owner) && !isRunning() && !threadLoading() ? owner : undefined,
-      navigated: url => { if (revision === browserRevision && state.sessionId === owner) state.browserUrl = url; },
+      navigated: (url, kept) => { if (revision === browserRevision && state.sessionId === owner) { state.browserUrl = url; state.browserKept = kept; } },
       attach: attachBrowserContext,
       test: (url, anchor) => run(openJevTests(url, anchor)),
       close: () => { state.inspector = chooseInspector(false); renderInspector(); },
     });
     if (!browserWanted || revision !== browserRevision) { await panel.close(); return; }
     browserPanel = panel;
-    if (state.browserUrl) await panel.navigate(state.browserUrl);
+    if (state.browserUrl) await panel.navigate(state.browserUrl, state.browserKept);
   });
   run(browserLifecycle);
 }
@@ -9171,6 +9172,8 @@ async function performAgentUiAction(request: AgentUiAction): Promise<unknown> {
     return browserPanel.navigate(String(args.url));
   }
   if (!browserPanel || !state.inspector || state.inspectorTab !== 'browser') throw new Error('Open the browser in this task first.');
+  // Pinned sites are signed in as the user: no agent reads, clicks, moves or captures them.
+  if (browserPanel.signedIn()) throw new Error('A pinned site is open. Agents cannot see or use pinned sites. Open another page with open_browser first.');
   if (action === 'read_browser' || action === 'browser_click' || action === 'browser_type') return call('browser_inspect', {
     action: action === 'read_browser' ? 'read' : action === 'browser_click' ? 'click' : 'type',
     ...(action !== 'read_browser' ? { selector: args.selector, text: args.text } : {}),
@@ -9179,9 +9182,9 @@ async function performAgentUiAction(request: AgentUiAction): Promise<unknown> {
     ...(args.expectedDocumentGeneration !== undefined ? { expectedDocumentGeneration: args.expectedDocumentGeneration } : {}),
     ...(args.expectedTaskId !== undefined ? { expectedTaskId: args.expectedTaskId } : {}),
   });
-  if (action === 'browser_action') { await call('browser_action', { action: args.action }); return { dispatched: true }; }
+  if (action === 'browser_action') { await call('browser_action', { action: args.action, agent: true }); return { dispatched: true }; }
   if (action === 'capture_browser') {
-    const screenshot = await call<import('./types').BrowserScreenshot>('browser_capture');
+    const screenshot = await call<import('./types').BrowserScreenshot>('browser_capture', { agent: true });
     return { path: screenshot.path, url: screenshot.url, title: screenshot.title, width: screenshot.width, height: screenshot.height };
   }
   throw new Error('Unknown app action.');

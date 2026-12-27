@@ -37,6 +37,9 @@
 .browser-servers{display:flex;flex-direction:column;gap:2px;padding:var(--ds-card-pad);border-radius:var(--ds-card-radius);background:var(--ds-card)}
 .browser-server{display:flex;width:100%;align-items:center;gap:var(--ds-row-gap);padding:var(--ds-row-pad-y) var(--ds-row-pad-x);min-height:var(--ds-row-h-sub);border-radius:var(--ds-control-radius);text-align:left;transition:background-color var(--ds-ease-out) ease-out}
 .browser-server:last-child{border-bottom:0}
+.browser-pinned{margin-bottom:20px}
+.browser-pin{display:flex;align-items:center;gap:2px;min-width:0}
+.browser-pin>.browser-server{flex:1;min-width:0}
 .browser-server:hover{background:var(--ds-row-hover);transition-duration:var(--ds-ease-in)}
 .browser-server:active{background:var(--ds-row-press);scale:var(--ds-press)}
 .browser-server-icon{display:grid;place-items:center;width:32px;height:32px;border-radius:var(--radius-chip);background:var(--ds-fill);flex-shrink:0;color:var(--muted)}

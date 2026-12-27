@@ -836,7 +836,7 @@ const listeners = new Map<string, Set<(event: any) => void>>();
 const timers = new Map<string, number>();
 const activeTools = new Map<string, { activity: ToolActivity; message: Message }>();
 let browserHistory: string[] = [], browserIndex = -1;
-let browserState: BrowserStatus = { url: '', title: '', loading: false, canGoBack: false, canGoForward: false, picking: false };
+let browserState: BrowserStatus = { url: '', title: '', loading: false, canGoBack: false, canGoForward: false, picking: false, kept: false };
 let browserDocumentGeneration = 0;
 let browserTaskId: string | null = null;
 function browserChanged(): void { browserState.canGoBack = browserIndex > 0; browserState.canGoForward = browserIndex < browserHistory.length - 1; emit('browser-state', { ...browserState }); }
@@ -2472,7 +2472,7 @@ export async function invoke<T>(command: string, args: Record<string, any>): Pro
       browserHistory = browserHistory.slice(0, browserIndex + 1); browserHistory.push(url.href); browserIndex++;
       browserDocumentGeneration++;
       browserTaskId = args.taskId ?? null;
-      browserState = { ...browserState, url: url.href, title: 'Sample app', loading: false, picking: false }; browserChanged(); result = { ...browserState }; break;
+      browserState = { ...browserState, url: url.href, title: 'Sample app', loading: false, picking: false, kept: Boolean(args.keep) }; browserChanged(); result = { ...browserState }; break;
     }
     case 'browser_import_cookies': result = { supported: true, imported: 2, browsers: [{ name: 'Chrome', imported: 2, error: null }] }; break;
     case 'browser_cookie_import_remote': result = Boolean(args.enabled); break;
@@ -2485,7 +2485,7 @@ export async function invoke<T>(command: string, args: Record<string, any>): Pro
     }
     case 'browser_pick': browserState.picking = Boolean(args.enabled); browserChanged(); break;
     case 'browser_bounds': break;
-    case 'browser_close': browserDocumentGeneration++; browserTaskId = null; browserHistory = []; browserIndex = -1; browserState = { url: '', title: '', loading: false, canGoBack: false, canGoForward: false, picking: false }; browserChanged(); break;
+    case 'browser_close': browserDocumentGeneration++; browserTaskId = null; browserHistory = []; browserIndex = -1; browserState = { url: '', title: '', loading: false, canGoBack: false, canGoForward: false, picking: false, kept: false }; browserChanged(); break;
     case 'browser_capture': result = { id: crypto.randomUUID(), name: 'Sample screenshot', path: '/sample/browser-capture.png', mimeType: 'image/png', url: browserState.url, title: browserState.title, width: 1280, height: 800, dataUrl: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==' }; break;
     // Like the native rowid: projects are pushed in the order they were added.
     case 'list_projects': result = listedProjects(); break;

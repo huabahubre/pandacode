@@ -4,7 +4,7 @@ use base64::Engine;
 use serde::{Deserialize, Serialize};
 use std::{
     sync::{
-        atomic::{AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
         Mutex,
     },
     time::Duration,
@@ -35,6 +35,8 @@ pub struct BrowserStatus {
     pub can_go_back: bool,
     pub can_go_forward: bool,
     pub picking: bool,
+    /// The open page uses the profile that keeps pinned sites signed in.
+    pub kept: bool,
 }
 
 #[derive(Default)]
@@ -42,6 +44,8 @@ pub struct BrowserState {
     status: Mutex<BrowserStatus>,
     document: Mutex<BrowserDocument>,
     lifecycle: tokio::sync::Mutex<()>,
+    /// The open guest uses the profile that keeps pinned sites signed in.
+    kept: AtomicBool,
     view_generation: AtomicU64,
     load_generation: AtomicU64,
     generation: AtomicU64,
@@ -297,6 +301,7 @@ pub async fn browser_open(
     url: String,
     bounds: BrowserBounds,
     task_id: Option<String>,
+    keep: Option<bool>,
 ) -> Result<BrowserStatus> {
     guard(&caller)?;
     let url = app
@@ -305,17 +310,29 @@ pub async fn browser_open(
     let window = caller.window();
     let bounds = bounded(bounds, &window)?;
     let state = app.state::<BrowserState>();
+    let keep = keep.unwrap_or(false);
     let _lifecycle = state.lifecycle.lock().await;
     {
         let mut document = state.document.lock().map_err(|_| "Browser document is unavailable.")?;
         document.invalidate();
-        document.task_id = task_id;
+        // A pinned site belongs to no task, so no agent action can be approved on it.
+        document.task_id = task_id.filter(|_| !keep);
     }
     cancel_pick(&app);
+    // A guest cannot change profile, so switching between pinned and other pages recreates it.
+    if state.kept.load(Ordering::SeqCst) != keep {
+        if let Some(view) = app.get_webview(LABEL) {
+            state.view_generation.fetch_add(1, Ordering::SeqCst);
+            view.close().map_err(|e| e.to_string())?;
+            crate::memory_release::evict(&app, LABEL);
+        }
+        state.kept.store(keep, Ordering::SeqCst);
+    }
     update(&app, |s| {
         s.url = url.to_string();
         s.title = url.host_str().unwrap_or_default().into();
         s.loading = true;
+        s.kept = keep;
     });
     if let Some(view) = app.get_webview(LABEL) {
         position(&view, bounds)?;
@@ -325,8 +342,15 @@ pub async fn browser_open(
     } else {
         let generation = state.view_generation.fetch_add(1, Ordering::SeqCst) + 1;
         let nav_app = app.clone();
-        let builder = tauri::webview::WebviewBuilder::new(LABEL, tauri::WebviewUrl::External(url))
-            .incognito(true)
+        let mut builder = tauri::webview::WebviewBuilder::new(LABEL, tauri::WebviewUrl::External(url));
+        if keep {
+            // Its own folder: pinned sites share no cookies with the app's webview.
+            // ponytail: macOS ignores this folder and uses the app's store; add data_store_identifier when needed there.
+            let profile = app.path().app_local_data_dir().map_err(|e| e.to_string())?.join("pinned-sites");
+            builder = builder.data_directory(profile);
+        }
+        let builder = builder
+            .incognito(!keep)
             .devtools(false)
             .initialization_script(DOCUMENT_INITIALIZER)
             .on_navigation(move |url| {
@@ -463,9 +487,27 @@ fn browser_history_approval_identifies_the_current_url_as_the_source() {
     }
 }
 
+/// Pinned sites are signed in as the user, so an agent's action stops here even
+/// when the page changed after the app's own check.
+fn refuse_agent(state: &BrowserState, agent: Option<bool>) -> Result<()> {
+    if agent.unwrap_or(false) && state.kept.load(Ordering::SeqCst) {
+        return Err("A pinned site is open. Agents cannot see or use pinned sites. Open another page with open_browser first.".into());
+    }
+    Ok(())
+}
+
 #[tauri::command]
-pub async fn browser_action(caller: Webview, app: tauri::AppHandle, action: String) -> Result<()> {
+pub async fn browser_action(
+    caller: Webview,
+    app: tauri::AppHandle,
+    action: String,
+    agent: Option<bool>,
+) -> Result<()> {
     guard(&caller)?;
+    let state = app.state::<BrowserState>();
+    // Held to the end, so the page cannot change profile after the check.
+    let _lifecycle = state.lifecycle.lock().await;
+    refuse_agent(&state, agent)?;
     if !matches!(action.as_str(), "back" | "forward" | "reload" | "stop") {
         return Err("Unknown browser action.".into());
     }
@@ -929,11 +971,17 @@ fn validate_element(mut element: BrowserElement) -> Option<BrowserElement> {
 }
 
 #[tauri::command]
-pub async fn browser_capture(caller: Webview, app: tauri::AppHandle) -> Result<BrowserScreenshot> {
+pub async fn browser_capture(
+    caller: Webview,
+    app: tauri::AppHandle,
+    agent: Option<bool>,
+) -> Result<BrowserScreenshot> {
     guard(&caller)?;
-    cancel_pick(&app);
     let state = app.state::<BrowserState>();
     let generation = state.view_generation.load(Ordering::SeqCst);
+    // After the generation: a later switch to a pinned site changes it, and ensure_capture_context fails.
+    refuse_agent(&state, agent)?;
+    cancel_pick(&app);
     let navigation = state.load_generation.load(Ordering::SeqCst);
     let view = guest(&app)?;
     let url = view.url().map_err(|e| e.to_string())?.to_string();
@@ -1122,6 +1170,16 @@ pub async fn browser_close(caller: Webview, app: tauri::AppHandle) -> Result<()>
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn agents_are_refused_only_while_a_pinned_site_is_open() {
+        let state = BrowserState::default();
+        assert!(refuse_agent(&state, Some(true)).is_ok());
+        state.kept.store(true, Ordering::SeqCst);
+        assert!(refuse_agent(&state, Some(true)).unwrap_err().contains("pinned site"));
+        assert!(refuse_agent(&state, Some(false)).is_ok());
+        assert!(refuse_agent(&state, None).is_ok());
+    }
+
     #[tokio::test]
     async fn capture_cleanup_keeps_recent_and_unmanaged_files() {
         let dir = std::env::temp_dir().join(format!("pandacode-captures-{}", uuid::Uuid::new_v4()));

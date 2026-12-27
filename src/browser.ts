@@ -2,11 +2,12 @@ import './browser.css';
 import { call, preview, subscribe, webMode } from './bridge';
 import { escape, icon } from './dom';
 import { mountJevLive, type JevLiveView } from './jev-live';
+import { isPinned, keepsSignIn, pinnedSites, togglePin } from './pinned-sites';
 import { pageZoom } from './ui-size';
 import type { BrowserAttachment, BrowserBounds, BrowserElement, BrowserScreenshot, BrowserStatus, LocalServer } from './types';
 
-export interface BrowserPanel { close(): Promise<void>; refresh(): void; navigate(url: string): Promise<BrowserStatus>; watchJev(runId: string): Promise<void>; }
-type Options = { taskId?: string; task(): string | undefined; navigated?(url: string): void; attach(taskId: string, attachment: BrowserAttachment): void; close(): void; test?(url?: string, anchor?: HTMLElement): void; };
+export interface BrowserPanel { close(): Promise<void>; refresh(): void; /** Opens signed out unless `signIn` says the user opened this address, so a caller that forgets it is safe. */ navigate(url: string, signIn?: boolean): Promise<BrowserStatus>; /** A pinned site is open: agents may not read or act on it. */ signedIn(): boolean; watchJev(runId: string): Promise<void>; }
+type Options = { taskId?: string; task(): string | undefined; navigated?(url: string, kept: boolean): void; attach(taskId: string, attachment: BrowserAttachment): void; close(): void; test?(url?: string, anchor?: HTMLElement): void; };
 // Tauri 2 packs a Linux child webview into the window's GtkBox below the app
 // instead of placing it at the given bounds (set_bounds is a no-op there), so
 // the guest lands in a bottom pane and window resizes fight over the split.
@@ -22,7 +23,7 @@ function guest<T = unknown>(command: string, args?: Record<string, unknown>): Pr
   if (webMode) return Promise.resolve(undefined as T);
   return call<T>(command, args);
 }
-const emptyStatus = (): BrowserStatus => ({ url: '', title: '', loading: false, canGoBack: false, canGoForward: false, picking: false });
+const emptyStatus = (): BrowserStatus => ({ url: '', title: '', loading: false, canGoBack: false, canGoForward: false, picking: false, kept: false });
 
 export function normalizeUrl(input: string): string {
   const value = input.trim();
@@ -41,6 +42,8 @@ export async function mountBrowser(host: HTMLElement, options: Options): Promise
   let disposed = false, status = emptyStatus(), home = true, busy = false, request = 0, frame = 0;
   let pickTask: string | undefined, servers: LocalServer[] = [], lastBounds = '';
   let watching = false, jevAvailable = false, live: JevLiveView | undefined;
+  // `opened` is the address asked for: a login redirect must not become the pin.
+  let opened = '';
   let operations = Promise.resolve();
   const enqueue = <T>(work: () => Promise<T>): Promise<T> => {
     const next = operations.then(work); operations = next.then(() => {}, () => {}); return next;
@@ -49,15 +52,16 @@ export async function mountBrowser(host: HTMLElement, options: Options): Promise
   host.innerHTML = `<div class="browser-toolbar">
     ${tool('back', 'Go back', 'back')}${tool('forward', 'Go forward', 'forward')}${tool('reload', 'Reload page', 'refresh')}
     <form class="browser-address"><span>${icon('globe')}</span><input aria-label="Browser URL" placeholder="Enter URL or localhost port" autocomplete="off" spellcheck="false" inputmode="url"><button type="submit" aria-label="Open URL">${icon('arrow')}</button></form>
-    ${tool('pick', 'Attach an element', 'select')}${tool('capture', 'Attach screenshot', 'camera')}${options.test ? tool('test', 'Test with Jev', 'spark') : ''}${tool('close', 'Close browser', 'close')}
-  </div><div class="browser-location"><button type="button" data-browser-action="home">${icon('server')}Local servers</button><span class="browser-page-title"></span><button type="button" class="browser-watch-jev" data-browser-action="watch-jev" hidden>${icon('spark')}Watch Jev</button></div>
-  <div class="browser-notice" role="status" hidden></div><div class="browser-viewport"><section class="browser-home"><div class="browser-home-heading"><h2>Local servers</h2>${tool('refresh-ports', 'Refresh local servers', 'refresh')}</div><div class="browser-servers" aria-label="Local servers"></div><p class="browser-home-hint">Open a server, or enter any website above.</p></section><div class="browser-guest-placeholder" hidden></div></div>`;
+    ${tool('pin', 'Pin this site', 'pin')}${tool('pick', 'Attach an element', 'select')}${tool('capture', 'Attach screenshot', 'camera')}${options.test ? tool('test', 'Test with Jev', 'spark') : ''}${tool('close', 'Close browser', 'close')}
+  </div><div class="browser-location"><button type="button" data-browser-action="home">${icon('globe')}Start page</button><span class="browser-page-title"></span><button type="button" class="browser-watch-jev" data-browser-action="watch-jev" hidden>${icon('spark')}Watch Jev</button></div>
+  <div class="browser-notice" role="status" hidden></div><div class="browser-viewport"><section class="browser-home"><section class="browser-pinned" aria-label="Pinned sites" hidden><div class="browser-home-heading"><h2>Pinned sites</h2></div><div class="browser-servers"></div></section><div class="browser-home-heading"><h2>Local servers</h2>${tool('refresh-ports', 'Refresh local servers', 'refresh')}</div><div class="browser-servers browser-local" aria-label="Local servers"></div><p class="browser-home-hint">Open a server, or enter any website above. Pin a site to keep it here and stay signed in. Agents cannot see pinned sites.</p></section><div class="browser-guest-placeholder" hidden></div></div>`;
   const query = <T extends HTMLElement = HTMLElement>(selector: string) => host.querySelector<T>(selector)!;
   const address = query<HTMLInputElement>('.browser-address input'), viewport = query('.browser-viewport');
   const notice = query('.browser-notice'), placeholder = query('.browser-guest-placeholder');
   const button = (action: string) => query<HTMLButtonElement>(`[data-browser-action="${action}"]`);
   function tell(message: string): void { notice.textContent = message; notice.hidden = !message; scheduleBounds(); }
   function fail(error: unknown): void { if (!disposed) tell(error instanceof Error ? error.message : String(error)); }
+  const page = (): string => !status.canGoBack && opened || status.url;
   function updateControls(): void {
     if (disposed) return;
     button('back').disabled = watching || home || !status.canGoBack || busy;
@@ -65,6 +69,10 @@ export async function mountBrowser(host: HTMLElement, options: Options): Promise
     button('reload').disabled = watching || home || busy;
     for (const action of ['pick', 'capture']) button(action).disabled = watching || home || status.loading || busy || !options.task();
     button('pick').setAttribute('aria-pressed', String(status.picking));
+    button('pin').disabled = watching || home || status.loading || busy;
+    const pinned = !home && isPinned(page());
+    button('pin').setAttribute('aria-pressed', String(pinned));
+    button('pin').title = pinned ? 'Unpin this site' : 'Pin this site';
     query('.browser-page-title').textContent = watching || home ? '' : status.title || status.url;
     query('.browser-page-title').title = watching ? '' : status.url;
     query('.browser-home').hidden = watching || !home;
@@ -114,8 +122,13 @@ export async function mountBrowser(host: HTMLElement, options: Options): Promise
       syncBounds();
     }, 16);
   }
+  function renderPins(): void {
+    const sites = pinnedSites();
+    query('.browser-pinned').hidden = !sites.length;
+    query('.browser-pinned .browser-servers').innerHTML = sites.map(({ url, title }) => { const { host: name, pathname } = new URL(url); return `<div class="browser-pin"><button class="browser-server" type="button" data-server-url="${escape(url)}"><span class="browser-server-icon">${icon('pin')}</span><span><strong>${escape(title || name)}</strong><small>${escape(name + (pathname === '/' ? '' : pathname))}</small></span>${icon('chevron')}</button><button type="button" class="browser-tool" data-browser-action="unpin" data-pin-url="${escape(url)}" aria-label="Unpin ${escape(title || name)}" title="Unpin">${icon('close')}</button></div>`; }).join('');
+  }
   function renderServers(): void {
-    query('.browser-servers').innerHTML = servers.length ? servers.map(server => `<button class="browser-server" type="button" data-server-url="${escape(server.url)}"><span class="browser-server-icon">${icon('terminal')}</span><span><strong>${escape(server.process || 'Local server')}</strong><small>${escape(new URL(server.url).host)}</small></span><span class="browser-server-dot" aria-label="Listening"></span>${icon('chevron')}</button>`).join('') : '<div class="browser-no-servers">No local servers found.<small>Start your app in the terminal, then refresh.</small></div>';
+    query('.browser-local').innerHTML = servers.length ? servers.map(server => `<button class="browser-server" type="button" data-server-url="${escape(server.url)}"><span class="browser-server-icon">${icon('terminal')}</span><span><strong>${escape(server.process || 'Local server')}</strong><small>${escape(new URL(server.url).host)}</small></span><span class="browser-server-dot" aria-label="Listening"></span>${icon('chevron')}</button>`).join('') : '<div class="browser-no-servers">No local servers found.<small>Start your app in the terminal, then refresh.</small></div>';
   }
   async function refreshServers(): Promise<void> {
     const ticket = ++request;
@@ -124,16 +137,16 @@ export async function mountBrowser(host: HTMLElement, options: Options): Promise
     catch (error) { if (!disposed && ticket === request) { renderServers(); fail(error); } }
     finally { if (!disposed && ticket === request) button('refresh-ports').disabled = false; }
   }
-  async function navigate(input: string): Promise<void> {
-    const url = normalizeUrl(input);
+  async function navigate(input: string, signIn = false): Promise<void> {
+    const url = normalizeUrl(input), keep = signIn && keepsSignIn(url);
     if (opensOutside()) { await call('open_external_url', { url }); if (!disposed) { address.value = ''; tell(webMode ? WEB_NOTICE : LINUX_NOTICE); } return; }
-    options.navigated?.(url);
+    options.navigated?.(url, keep);
     live?.leave();
     busy = true; tell(''); updateControls();
     try {
-      const next = await enqueue(() => guest<BrowserStatus>('browser_open', { url, bounds: bounds(), ...(taskId ? { taskId } : {}) }));
+      const next = await enqueue(() => guest<BrowserStatus>('browser_open', { url, bounds: bounds(), ...(keep ? { keep } : taskId ? { taskId } : {}) }));
       if (disposed) return;
-      status = next; home = false; pickTask = undefined; lastBounds = ''; options.navigated?.(status.url);
+      status = next; opened = url; home = false; pickTask = undefined; lastBounds = ''; options.navigated?.(status.url, status.kept);
       address.blur();
       if (preview) showSamplePage();
     } finally {
@@ -153,7 +166,7 @@ export async function mountBrowser(host: HTMLElement, options: Options): Promise
     catch (error) { fail(error); }
   }
   const unlisten = await Promise.all([
-    subscribe('browser-state', next => { if (disposed || home && !busy) return; status = next; if (status.url) options.navigated?.(status.url); updateControls(); scheduleBounds(); }),
+    subscribe('browser-state', next => { if (disposed || home && !busy) return; status = next; if (status.url) options.navigated?.(status.url, status.kept); updateControls(); scheduleBounds(); }),
     subscribe('browser-element', attachElement),
   ]);
   const liveHost = document.createElement('section'); viewport.append(liveHost);
@@ -172,7 +185,16 @@ export async function mountBrowser(host: HTMLElement, options: Options): Promise
     if (action === 'watch-jev') { await live?.watch(); return; }
     if (action === 'close') { options.close(); return; }
     if (action === 'refresh-ports') { await refreshServers(); return; }
-    if (action === 'home') { options.navigated?.(''); live?.leave(); await enqueue(() => guest('browser_close')); if (disposed) return; home = true; status = emptyStatus(); pickTask = undefined; tell(''); updateControls(); await refreshServers(); return; }
+    if (action === 'home') { options.navigated?.('', false); live?.leave(); await enqueue(() => guest('browser_close')); if (disposed) return; home = true; opened = ''; status = emptyStatus(); pickTask = undefined; tell(''); renderPins(); updateControls(); await refreshServers(); return; }
+    if (action === 'unpin') { togglePin(anchor!.dataset.pinUrl!, ''); renderPins(); address.focus(); return; }
+    if (action === 'pin') {
+      const url = page();
+      togglePin(url, status.url === url ? status.title : '');
+      updateControls();
+      // The open page lives in the throwaway profile; load it again in the kept one, so signing in here lasts.
+      if (!status.kept && keepsSignIn(url)) { await navigate(url, true); if (!disposed) tell('Pinned. If the site asks, sign in once more; it stays signed in from now on.'); }
+      return;
+    }
     if (action === 'pick') {
       const target = options.task(); if (!target) return;
       pickTask = status.picking ? undefined : target;
@@ -193,14 +215,14 @@ export async function mountBrowser(host: HTMLElement, options: Options): Promise
   }
   function click(event: MouseEvent): void {
     const target = (event.target as Element).closest<HTMLElement>('[data-browser-action],[data-server-url]');
-    if (target) { event.preventDefault(); event.stopPropagation(); if (target instanceof HTMLButtonElement && target.disabled) return; void (target.dataset.serverUrl ? navigate(target.dataset.serverUrl) : act(target.dataset.browserAction!, target)).catch(fail); }
+    if (target) { event.preventDefault(); event.stopPropagation(); if (target instanceof HTMLButtonElement && target.disabled) return; void (target.dataset.serverUrl ? navigate(target.dataset.serverUrl, true) : act(target.dataset.browserAction!, target)).catch(fail); }
     else if (preview && status.picking && (event.target as Element).closest('.browser-sample')) {
       const element = event.target as HTMLElement;
       attachElement({ url: status.url, title: status.title, tag: element.tagName.toLowerCase(), selector: element.className ? '.' + element.className : element.tagName.toLowerCase(), text: element.textContent?.slice(0, 4000) || '', html: element.outerHTML.slice(0, 8000), bounds: { x: 0, y: 0, width: 180, height: 44 } });
       void enqueue(() => guest('browser_pick', { enabled: false })).catch(fail);
     }
   }
-  function submit(event: SubmitEvent): void { if (event.target === query('.browser-address')) { event.preventDefault(); event.stopPropagation(); void navigate(address.value).catch(fail); } }
+  function submit(event: SubmitEvent): void { if (event.target === query('.browser-address')) { event.preventDefault(); event.stopPropagation(); void navigate(address.value, true).catch(fail); } }
   function keydown(event: KeyboardEvent): void {
     if (event.key === 'Escape' && status.picking) { event.preventDefault(); event.stopPropagation(); pickTask = undefined; void enqueue(() => guest('browser_pick', { enabled: false })).catch(fail); }
   }
@@ -231,15 +253,16 @@ export async function mountBrowser(host: HTMLElement, options: Options): Promise
   function restoreVisibility(): void { if (!document.hidden) syncBounds(true); }
   window.addEventListener('focus', restoreVisibility);
   document.addEventListener('visibilitychange', restoreVisibility);
-  updateControls(); void refreshServers(); if (!watching) address.focus();
+  renderPins(); updateControls(); void refreshServers(); if (!watching) address.focus();
   return {
-    async navigate(url) {
+    async navigate(url, signIn) {
       if (disposed) throw new Error('Browser is closed.');
-      await navigate(url);
+      await navigate(url, signIn);
       // Agents must not drive a page they cannot read; tell them where it went.
       if (opensOutside()) throw new Error(webMode ? WEB_NOTICE : LINUX_NOTICE);
       return status;
     },
+    signedIn: () => status.kept,
     async watchJev(runId) { if (disposed) throw new Error('Browser is closed.'); await live?.watch(runId); },
     refresh() { live?.refresh(); if (pickTask && pickTask !== options.task()) { pickTask = undefined; void enqueue(() => guest('browser_pick', { enabled: false })).catch(fail); } updateControls(); scheduleBounds(); },
     async close() {

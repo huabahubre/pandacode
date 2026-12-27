@@ -213,6 +213,16 @@ test.describe('project run', () => {
     await expect(page.locator('#browser-panel')).toBeHidden();
   });
 
+  test('a run preview of a pinned site opens signed out, because an agent can write the script', async ({ page }) => {
+    const url = 'https://example.com/';
+    await page.addInitScript(url => localStorage.setItem('pandacode.pinnedSites', JSON.stringify([{ url, title: 'Example' }])), url);
+    await open(page, { scripts: { 'session-1': { path: 'pandacode-run.sh', previewUrl: url } }, ready: { 'session-1': url } });
+    await runButton(page).click();
+    await expect.poll(async () => (await calls(page, 'browser_open')).length, { timeout: 10_000 }).toBe(1);
+    expect((await calls(page, 'browser_open'))[0].args).toMatchObject({ url, taskId: 'session-1' });
+    expect((await calls(page, 'browser_open'))[0].args.keep).toBeUndefined();
+  });
+
   test('does not navigate when the Run terminal exits while the browser is mounting', async ({ page }) => {
     await page.route('**/src/browser.ts*', async route => {
       const response = await route.fetch();

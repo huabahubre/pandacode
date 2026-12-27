@@ -6,8 +6,8 @@ import { isPinned, keepsSignIn, pinnedSites, togglePin } from './pinned-sites';
 import { pageZoom } from './ui-size';
 import type { BrowserAttachment, BrowserBounds, BrowserElement, BrowserScreenshot, BrowserStatus, LocalServer } from './types';
 
-export interface BrowserPanel { close(): Promise<void>; refresh(): void; navigate(url: string, agent?: boolean): Promise<BrowserStatus>; /** A pinned site is open: agents may not read or act on it. */ signedIn(): boolean; watchJev(runId: string): Promise<void>; }
-type Options = { taskId?: string; task(): string | undefined; navigated?(url: string): void; attach(taskId: string, attachment: BrowserAttachment): void; close(): void; test?(url?: string, anchor?: HTMLElement): void; };
+export interface BrowserPanel { close(): Promise<void>; refresh(): void; /** Opens signed out unless `signIn` says the user opened this address, so a caller that forgets it is safe. */ navigate(url: string, signIn?: boolean): Promise<BrowserStatus>; /** A pinned site is open: agents may not read or act on it. */ signedIn(): boolean; watchJev(runId: string): Promise<void>; }
+type Options = { taskId?: string; task(): string | undefined; navigated?(url: string, kept: boolean): void; attach(taskId: string, attachment: BrowserAttachment): void; close(): void; test?(url?: string, anchor?: HTMLElement): void; };
 // Tauri 2 packs a Linux child webview into the window's GtkBox below the app
 // instead of placing it at the given bounds (set_bounds is a no-op there), so
 // the guest lands in a bottom pane and window resizes fight over the split.
@@ -23,7 +23,7 @@ function guest<T = unknown>(command: string, args?: Record<string, unknown>): Pr
   if (webMode) return Promise.resolve(undefined as T);
   return call<T>(command, args);
 }
-const emptyStatus = (): BrowserStatus => ({ url: '', title: '', loading: false, canGoBack: false, canGoForward: false, picking: false });
+const emptyStatus = (): BrowserStatus => ({ url: '', title: '', loading: false, canGoBack: false, canGoForward: false, picking: false, kept: false });
 
 export function normalizeUrl(input: string): string {
   const value = input.trim();
@@ -43,7 +43,7 @@ export async function mountBrowser(host: HTMLElement, options: Options): Promise
   let pickTask: string | undefined, servers: LocalServer[] = [], lastBounds = '';
   let watching = false, jevAvailable = false, live: JevLiveView | undefined;
   // `opened` is the address asked for: a login redirect must not become the pin.
-  let opened = '', kept = false;
+  let opened = '';
   let operations = Promise.resolve();
   const enqueue = <T>(work: () => Promise<T>): Promise<T> => {
     const next = operations.then(work); operations = next.then(() => {}, () => {}); return next;
@@ -137,16 +137,16 @@ export async function mountBrowser(host: HTMLElement, options: Options): Promise
     catch (error) { if (!disposed && ticket === request) { renderServers(); fail(error); } }
     finally { if (!disposed && ticket === request) button('refresh-ports').disabled = false; }
   }
-  async function navigate(input: string, agent = false): Promise<void> {
-    const url = normalizeUrl(input), keep = !agent && keepsSignIn(url);
+  async function navigate(input: string, signIn = false): Promise<void> {
+    const url = normalizeUrl(input), keep = signIn && keepsSignIn(url);
     if (opensOutside()) { await call('open_external_url', { url }); if (!disposed) { address.value = ''; tell(webMode ? WEB_NOTICE : LINUX_NOTICE); } return; }
-    options.navigated?.(url);
+    options.navigated?.(url, keep);
     live?.leave();
-    busy = true; kept ||= keep; tell(''); updateControls();
+    busy = true; tell(''); updateControls();
     try {
       const next = await enqueue(() => guest<BrowserStatus>('browser_open', { url, bounds: bounds(), ...(keep ? { keep } : taskId ? { taskId } : {}) }));
       if (disposed) return;
-      status = next; opened = url; kept = keep; home = false; pickTask = undefined; lastBounds = ''; options.navigated?.(status.url);
+      status = next; opened = url; home = false; pickTask = undefined; lastBounds = ''; options.navigated?.(status.url, status.kept);
       address.blur();
       if (preview) showSamplePage();
     } finally {
@@ -166,7 +166,7 @@ export async function mountBrowser(host: HTMLElement, options: Options): Promise
     catch (error) { fail(error); }
   }
   const unlisten = await Promise.all([
-    subscribe('browser-state', next => { if (disposed || home && !busy) return; status = next; if (status.url) options.navigated?.(status.url); updateControls(); scheduleBounds(); }),
+    subscribe('browser-state', next => { if (disposed || home && !busy) return; status = next; if (status.url) options.navigated?.(status.url, status.kept); updateControls(); scheduleBounds(); }),
     subscribe('browser-element', attachElement),
   ]);
   const liveHost = document.createElement('section'); viewport.append(liveHost);
@@ -185,14 +185,14 @@ export async function mountBrowser(host: HTMLElement, options: Options): Promise
     if (action === 'watch-jev') { await live?.watch(); return; }
     if (action === 'close') { options.close(); return; }
     if (action === 'refresh-ports') { await refreshServers(); return; }
-    if (action === 'home') { options.navigated?.(''); live?.leave(); await enqueue(() => guest('browser_close')); if (disposed) return; home = true; kept = false; opened = ''; status = emptyStatus(); pickTask = undefined; tell(''); renderPins(); updateControls(); await refreshServers(); return; }
+    if (action === 'home') { options.navigated?.('', false); live?.leave(); await enqueue(() => guest('browser_close')); if (disposed) return; home = true; opened = ''; status = emptyStatus(); pickTask = undefined; tell(''); renderPins(); updateControls(); await refreshServers(); return; }
     if (action === 'unpin') { togglePin(anchor!.dataset.pinUrl!, ''); renderPins(); address.focus(); return; }
     if (action === 'pin') {
       const url = page();
       togglePin(url, status.url === url ? status.title : '');
       updateControls();
       // The open page lives in the throwaway profile; load it again in the kept one, so signing in here lasts.
-      if (!kept && keepsSignIn(url)) { await navigate(url); if (!disposed) tell('Pinned. If the site asks, sign in once more; it stays signed in from now on.'); }
+      if (!status.kept && keepsSignIn(url)) { await navigate(url, true); if (!disposed) tell('Pinned. If the site asks, sign in once more; it stays signed in from now on.'); }
       return;
     }
     if (action === 'pick') {
@@ -215,14 +215,14 @@ export async function mountBrowser(host: HTMLElement, options: Options): Promise
   }
   function click(event: MouseEvent): void {
     const target = (event.target as Element).closest<HTMLElement>('[data-browser-action],[data-server-url]');
-    if (target) { event.preventDefault(); event.stopPropagation(); if (target instanceof HTMLButtonElement && target.disabled) return; void (target.dataset.serverUrl ? navigate(target.dataset.serverUrl) : act(target.dataset.browserAction!, target)).catch(fail); }
+    if (target) { event.preventDefault(); event.stopPropagation(); if (target instanceof HTMLButtonElement && target.disabled) return; void (target.dataset.serverUrl ? navigate(target.dataset.serverUrl, true) : act(target.dataset.browserAction!, target)).catch(fail); }
     else if (preview && status.picking && (event.target as Element).closest('.browser-sample')) {
       const element = event.target as HTMLElement;
       attachElement({ url: status.url, title: status.title, tag: element.tagName.toLowerCase(), selector: element.className ? '.' + element.className : element.tagName.toLowerCase(), text: element.textContent?.slice(0, 4000) || '', html: element.outerHTML.slice(0, 8000), bounds: { x: 0, y: 0, width: 180, height: 44 } });
       void enqueue(() => guest('browser_pick', { enabled: false })).catch(fail);
     }
   }
-  function submit(event: SubmitEvent): void { if (event.target === query('.browser-address')) { event.preventDefault(); event.stopPropagation(); void navigate(address.value).catch(fail); } }
+  function submit(event: SubmitEvent): void { if (event.target === query('.browser-address')) { event.preventDefault(); event.stopPropagation(); void navigate(address.value, true).catch(fail); } }
   function keydown(event: KeyboardEvent): void {
     if (event.key === 'Escape' && status.picking) { event.preventDefault(); event.stopPropagation(); pickTask = undefined; void enqueue(() => guest('browser_pick', { enabled: false })).catch(fail); }
   }
@@ -255,14 +255,14 @@ export async function mountBrowser(host: HTMLElement, options: Options): Promise
   document.addEventListener('visibilitychange', restoreVisibility);
   renderPins(); updateControls(); void refreshServers(); if (!watching) address.focus();
   return {
-    async navigate(url, agent) {
+    async navigate(url, signIn) {
       if (disposed) throw new Error('Browser is closed.');
-      await navigate(url, agent);
+      await navigate(url, signIn);
       // Agents must not drive a page they cannot read; tell them where it went.
       if (opensOutside()) throw new Error(webMode ? WEB_NOTICE : LINUX_NOTICE);
       return status;
     },
-    signedIn: () => kept,
+    signedIn: () => status.kept,
     async watchJev(runId) { if (disposed) throw new Error('Browser is closed.'); await live?.watch(runId); },
     refresh() { live?.refresh(); if (pickTask && pickTask !== options.task()) { pickTask = undefined; void enqueue(() => guest('browser_pick', { enabled: false })).catch(fail); } updateControls(); scheduleBounds(); },
     async close() {

@@ -17,8 +17,11 @@ kept in local storage). Every page of a pinned site's origin opens in a second
 profile, `pinned-sites` in the app's local data folder, so its sign-in lasts.
 Switching between a pinned site and any other page recreates the guest, because a
 webview cannot change profile. A pinned site has no task: agents cannot read,
-click, type, go back or capture while one is open, and `open_browser` always uses
-the ephemeral profile, even for a pinned address. Attaching an element or a
+click, type, go back or capture while one is open; the native commands refuse too.
+Only an address the user opens (address bar, start page, pin button) is signed in.
+`open_browser`, a run script's preview and a file preview always use the ephemeral
+profile, even for a pinned address, and coming back to a task keeps whichever
+profile its page had. Attaching an element or a
 screenshot yourself still works. Local addresses can be pinned but stay ephemeral
 and visible to agents. Unpinning keeps the site's cookies; sign out on the site to
 drop them. macOS keeps pinned sign-ins in the app's own webview store.

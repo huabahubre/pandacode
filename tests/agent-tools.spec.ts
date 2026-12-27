@@ -73,6 +73,38 @@ test('agent tools cannot see or use a pinned site, and open it signed out', asyn
   expect((await emit('read', 'read_browser')).error).toBeFalsy();
 });
 
+test('coming back to a task signs in only to the pinned page the user opened, never the one an agent opened', async ({ page }) => {
+  const lastOpen = () => page.evaluate(() => { const opens = (window as any).__toolCalls.filter((c: any) => c.command === 'browser_open'); return { count: opens.length, args: opens.at(-1)?.args }; });
+  const leaveAndReturn = async () => {
+    const before = (await lastOpen()).count;
+    for (const id of ['session-2', 'session-1']) {
+      await page.locator(`.task-item[data-id="${id}"]`).click();
+      await expect(page.locator('#prompt')).toHaveAttribute('data-session-id', id);
+    }
+    await expect.poll(async () => (await lastOpen()).count).toBeGreaterThan(before);
+    return (await lastOpen()).args;
+  };
+  await page.evaluate(() => localStorage.setItem('pandacode.pinnedSites', JSON.stringify([{ url: 'https://example.com/', title: 'Example' }])));
+  await page.evaluate(() => (window as any).__toolEmit({ requestId: 'open', action: 'open_browser', args: { url: 'https://example.com/' }, sessionId: 'session-1' }));
+  await expect.poll(() => page.evaluate(() => (window as any).__toolReplies.length)).toBe(1);
+  expect(await leaveAndReturn()).toMatchObject({ url: 'https://example.com/', taskId: 'session-1' });
+  expect((await lastOpen()).args.keep).toBeUndefined();
+
+  const address = page.getByRole('textbox', { name: 'Browser URL', exact: true });
+  await address.fill('https://example.com/'); await address.press('Enter');
+  await expect.poll(async () => (await lastOpen()).args.keep).toBe(true);
+  expect(await leaveAndReturn()).toMatchObject({ url: 'https://example.com/', keep: true });
+});
+
+test('agent clicks and screenshots tell the native side they come from an agent', async ({ page }) => {
+  for (const [action, args] of [['open_browser', { url: 'https://example.com/' }], ['browser_action', { action: 'reload' }], ['capture_browser', {}]] as const) {
+    await page.evaluate(event => (window as any).__toolEmit(event), { requestId: action, action, args, sessionId: 'session-1' });
+    await expect.poll(() => page.evaluate(id => (window as any).__toolReplies.some((r: any) => r.requestId === id), action)).toBe(true);
+  }
+  const calls = await page.evaluate(() => (window as any).__toolCalls.filter((c: any) => ['browser_action', 'browser_capture'].includes(c.command)).map((c: any) => [c.command, c.args?.agent]));
+  expect(calls).toEqual([['browser_action', true], ['browser_capture', true]]);
+});
+
 test('agent tools cannot redirect the browser from a hidden task or execute an expired request', async ({ page }) => {
   await page.evaluate(() => (window as any).__toolEmit({ requestId: 'other', sessionId: 'session-2', action: 'open_browser', args: { url: 'https://example.com' } }));
   await expect.poll(() => page.evaluate(() => (window as any).__toolReplies.length)).toBe(1);

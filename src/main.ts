@@ -150,6 +150,7 @@ import type { RoutingMode, RoutingStatus } from './model-routing';
 import { CONNECT_SETUP, LOCAL, PANDAOS_CONNECT, behindDialog, behindText, cancelledRemoteStart, clearRemoteStart, computerControl, computerItems, lastSeenText, remoteStart, remoteStartAttached, remoteStartStrip, startStageText, trackRemoteStart } from './remote-target';
 import './cloud-agents.css';
 import { SETUP_CHOICE, cloudActionItems, cloudIcon, cloudProvider, cloudStrip, deleteMachineDialog, harnessRefusal, type CloudStage, type CloudTarget } from './cloud-agents';
+import { movePin, pinName, pinnedSites, PINS_CHANGED, renamePin, togglePin } from './pinned-sites';
 import { botsBarHtml, botsListHtml, botsPanelHeadHtml, markAllBotsRead, moveBot, pinnedBots, setBotPinned, storedSidebarView, storeSidebarView, syncSeen, type BotSignals, type SidebarView } from './sidebar-bots';
 import type { SharedChannelDetail, SharedChannelSummary, SharedChannelUiOptions } from './bot-shared-channels';
 let sharedChannelsModule: typeof import('./bot-shared-channels') | undefined;
@@ -961,6 +962,7 @@ $app.innerHTML = `<div class="workspace${state.inspector ? '' : ' inspector-clos
     <div class="sidebar-search">${FILTER_ICON}<input id="sidebar-filter" type="search" aria-label="Filter tasks" placeholder="Filter tasks" autocomplete="off" spellcheck="false" maxlength="200" aria-keyshortcuts="/"><button type="button" class="sidebar-search-clear" data-action="clear-sidebar-filter" tabindex="-1" aria-label="Clear filter" data-tip="Clear filter">${icon('close')}</button></div>
     <div class="navigation-frame"><div id="navigation" class="navigation"></div></div>
     <section id="sidebar-bots-panel" class="bots-panel" aria-label="Bots"></section>
+    <nav id="sidebar-pins" class="sidebar-pins" aria-label="Pins" hidden></nav>
     <div id="sidebar-bots" class="sidebar-bots"></div>
     <div class="sidebar-bottom">${button('support', 'Help & support', 'help', 'support-button', 'id="support-button"')}${button('agent-usage', 'Agent usage', 'activity', '', 'id="agent-usage-button"')}<button data-action="settings" title="Settings (${shortcut(',')})" aria-label="Settings">${icon('settings')}</button>${starPanda()}<button data-action="toggle-theme" id="theme-toggle" aria-label="Dark mode" aria-pressed="false"></button></div>
   </aside>
@@ -9144,6 +9146,7 @@ function syncBrowserPanel(): void {
       attach: attachBrowserContext,
       test: (url, anchor) => run(openJevTests(url, anchor)),
       close: () => { state.inspector = chooseInspector(false); renderInspector(); },
+      pinMenu: (url, anchor) => run(showPinMenu(anchor, url)),
     });
     if (!browserWanted || revision !== browserRevision) { await panel.close(); return; }
     browserPanel = panel;
@@ -10836,6 +10839,53 @@ function showDeleteTask(task = session()): void {
     })();
   });
 }
+/** Pinned sites sit above the Bots bar in every view; the Browser shows the same list under its address. */
+function renderPins(): void {
+  const nav = $('#sidebar-pins'), sites = pinnedSites();
+  nav.hidden = !sites.length;
+  nav.innerHTML = '<h2 class="sidebar-pins-label">Pins</h2>' + sites.map(site => { const name = escape(pinName(site)), url = escape(site.url); return `<div class="sidebar-pin" data-pin="${url}"><button type="button" class="sidebar-pin-open" data-action="open-pin" data-pin-url="${url}" aria-label="Open ${name}" data-tip="${url}"><span class="sidebar-pin-letter" aria-hidden="true">${escape([...pinName(site)][0].toUpperCase())}</span><span class="sidebar-pin-name">${name}</span></button><button type="button" class="sidebar-pin-more" data-action="pin-menu" data-pin-url="${url}" aria-haspopup="menu" aria-label="${name} pin actions" data-tip="Rename, move or unpin">${icon('more')}</button></div>`; }).join('');
+}
+$('#sidebar-pins').addEventListener('contextmenu', event => {
+  const pin = (event.target as Element).closest<HTMLElement>('[data-pin]'); if (!pin) return;
+  event.preventDefault(); run(showPinMenu(pinButton(pin)!, pin.dataset.pin!));
+});
+window.addEventListener(PINS_CHANGED, renderPins);
+renderPins();
+/** The user opened this address, so a pinned site comes up signed in. */
+async function openPin(url: string): Promise<void> {
+  if (state.sharedChannelId) closeSharedChannel();
+  openInspectorTab('browser');
+  await browserLifecycle;
+  await browserPanel?.navigate(url, true);
+}
+/** A pin's last visible button: its menu button, or the pin itself in the narrow sidebar. */
+const pinButton = (pin?: HTMLElement): HTMLElement | undefined => [...pin?.querySelectorAll<HTMLElement>('button') ?? []].reverse().find(button => button.getClientRects().length);
+/** Every change draws both lists again: keep the keyboard on this pin, on the first one once it is gone, or beside an empty list. */
+function focusPin(list: HTMLElement, url: string): void {
+  const pins = [...list.querySelectorAll<HTMLElement>('[data-pin]')];
+  (pinButton(pins.find(pin => pin.dataset.pin === url) ?? pins[0]) ?? $(list.id === 'sidebar-pins' ? '#sidebar-bots button' : '.browser-address input')).focus();
+}
+async function showPinMenu(anchor: HTMLElement, url: string): Promise<void> {
+  const sites = pinnedSites(), at = sites.findIndex(site => site.url === url); if (at < 0) return;
+  const list = anchor.closest<HTMLElement>('nav')!, name = pinName(sites[at]);
+  await showChoices(anchor, { title: `${name} pin actions`, actions: true, items: [
+    { id: 'rename', label: 'Rename…', icon: 'edit' },
+    { id: 'earlier', label: 'Move earlier', icon: 'back', disabled: at === 0 },
+    { id: 'later', label: 'Move later', icon: 'forward', disabled: at === sites.length - 1 },
+    { id: 'unpin', label: 'Unpin', icon: 'close' },
+  ], onSelect: id => {
+    closeChoiceMenu();
+    if (id === 'rename') { showPinRename(url, list); return; }
+    if (id === 'unpin') togglePin(url, ''); else movePin(url, id === 'earlier' ? -1 : 1);
+    focusPin(list, url);
+  } });
+}
+function showPinRename(url: string, list: HTMLElement): void {
+  const site = pinnedSites().find(item => item.url === url); if (!site) return;
+  const dialog = modal('Rename pin', `<form id="pin-rename-form" data-pin-url="${escape(url)}"><label for="pin-title" class="field-label">Pin name</label><input id="pin-title" name="title" value="${escape(site.title)}" placeholder="${escape(new URL(url).host)}" maxlength="200"><div class="dialog-footer"><button type="button" class="secondary-button" data-action="close-dialog">Cancel</button><button class="primary-button">Save</button></div></form>`);
+  dialog.addEventListener('close', () => focusPin(list, url), { once: true });
+  document.querySelector<HTMLInputElement>('#pin-title')?.select();
+}
 function showRename(task?: Session): void { const s = task ?? session(); if (!s || isPendingDraft(s.id)) return; modal('Rename task', `<form id="rename-form" data-session-id="${escape(s.id)}"><label for="task-title" class="field-label">Task name</label><input id="task-title" name="title" value="${escape(s.title)}" maxlength="200" required><div class="dialog-footer"><button type="button" class="secondary-button" data-action="close-dialog">Cancel</button><button class="primary-button">Save</button></div></form>`); document.querySelector<HTMLInputElement>('#task-title')?.select(); }
 async function discoverSettingsProviders(): Promise<Provider[]> {
   // Refresh also retries unchanged harnesses and invalidates their older in-flight metadata.
@@ -12236,6 +12286,8 @@ async function action(name: string, element: HTMLElement): Promise<void> {
     case 'new-bot-menu': await showCreateBotMenu(element); break;
     case 'new-channel': hideCreateBotMenu(); await createSharedChannel(); break;
     case 'open-shared-channel': if (element.dataset.channel) await openSharedChannel(element.dataset.channel); break;
+    case 'open-pin': await openPin(element.dataset.pinUrl!); break;
+    case 'pin-menu': await showPinMenu(element, element.dataset.pinUrl!); break;
     case 'close-shared-channel': closeSharedChannel(); break;
     case 'shared-channel-settings': if (state.sharedChannelId) { const { openSharedChannelSettings } = await import('./bot-shared-channels'); await openSharedChannelSettings(state.sharedChannelId, sharedChannelUi()); } break;
     case 'bot-settings': if (element.dataset.bot) await showBotSettings(element.dataset.bot, element.dataset.tab as import('./bots').Section | undefined); break;
@@ -12496,6 +12548,7 @@ document.addEventListener('submit', event => {
       if (form.id === 'board-task-form') { await saveBoardTaskForm(form, data); }
       else if (form.id === 'open-project-form') {
         const path = String(data.get('path') || '').trim(); if (!path) return; await addProject(path, form);
+      } else if (form.id === 'pin-rename-form') { renamePin(form.dataset.pinUrl!, String(data.get('title') || '')); closeModal();
       } else if (form.id === 'rename-form') { const title = String(data.get('title') || '').trim(); if (!title) return; await call('update_session', { attended: true, sessionId: form.dataset.sessionId || state.sessionId, title }); closeModal(); await reloadSessions(); }
       else if (form.id.startsWith('worktree-')) { await worktrees.submit(form, data); }
       else if (form.id.startsWith('github-')) { await github.submit(form, data); }

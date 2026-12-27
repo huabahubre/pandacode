@@ -185,6 +185,55 @@ test.describe('browser workspace', () => {
     expect((await commandCalls(page, 'browser_open')).at(-1)!.args.keep).toBeUndefined();
   });
 
+  test('pins show in the sidebar and under the address, and either menu renames, moves and unpins them', async ({ page }) => {
+    await page.evaluate(() => localStorage.setItem('pandacode.pinnedSites', JSON.stringify([{ url: 'https://one.example/', title: 'One' }, { url: 'https://two.example/', title: 'Two' }])));
+    await page.reload();
+    const sidebar = page.locator('#sidebar-pins'), row = browserPanel(page).locator('.browser-pin-bar');
+    const names = async (list: string[]) => { await expect(sidebar.locator('.sidebar-pin-name')).toHaveText(list); await expect(row.locator('.browser-pin-open')).toHaveText(list); };
+    // Opens signed in, also while the sidebar shows the bots.
+    await page.locator('.sidebar-bots-bar').click();
+    await sidebar.getByRole('button', { name: 'Open One', exact: true }).click();
+    await expect(browserUrl(page)).toHaveValue('https://one.example/');
+    expect((await commandCalls(page, 'browser_open')).at(-1)!.args).toMatchObject({ url: 'https://one.example/', keep: true });
+    await names(['One', 'Two']);
+    await row.getByRole('button', { name: 'Two', exact: true }).click();
+    await expect(browserUrl(page)).toHaveValue('https://two.example/');
+    await expect(row.locator('[aria-current="page"]')).toHaveText('Two');
+
+    await row.getByRole('button', { name: 'Two pin actions', exact: true }).click();
+    await expect(page.getByRole('menuitem', { name: 'Move later' })).toBeDisabled();
+    await page.getByRole('menuitem', { name: 'Move earlier' }).click();
+    await names(['Two', 'One']);
+    await expect(row.getByRole('button', { name: 'Two pin actions', exact: true })).toBeFocused();
+
+    await sidebar.getByRole('button', { name: 'Open One', exact: true }).click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Rename…' }).click();
+    await page.getByRole('textbox', { name: 'Pin name' }).fill('<b>First</b>');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await names(['Two', '<b>First</b>']);
+    await expect(sidebar.getByRole('button', { name: '<b>First</b> pin actions', exact: true })).toBeFocused();
+
+    for (const name of ['Two', '<b>First</b>']) {
+      await sidebar.getByRole('button', { name: `Open ${name}`, exact: true }).hover();
+      await sidebar.getByRole('button', { name: `${name} pin actions`, exact: true }).click();
+      await page.getByRole('menuitem', { name: 'Unpin' }).click();
+    }
+    await expect(sidebar).toBeHidden(); await expect(row).toBeHidden();
+    await expect(page.locator('.sidebar-bots-bar')).toBeFocused();
+  });
+
+  test('a pin in the narrow sidebar opens its menu beside itself and keeps the keyboard', async ({ page }) => {
+    await page.evaluate(() => localStorage.setItem('pandacode.pinnedSites', JSON.stringify([{ url: 'https://one.example/', title: 'One' }, { url: 'https://two.example/', title: 'Two' }])));
+    await page.setViewportSize({ width: 600, height: 800 });
+    await page.reload();
+    const pin = page.locator('#sidebar-pins').getByRole('button', { name: 'Open Two', exact: true });
+    await pin.click({ button: 'right' });
+    const item = page.getByRole('menuitem', { name: 'Move earlier' }), at = (await pin.boundingBox())!, menu = (await item.boundingBox())!;
+    expect(Math.abs(menu.y - at.y)).toBeLessThan(260);
+    await item.click();
+    await expect(pin).toBeFocused();
+  });
+
   test('normalizes addresses and keeps back and forward navigation in sync', async ({ page }) => {
     await openBrowser(page);
     await navigate(page, '3000');

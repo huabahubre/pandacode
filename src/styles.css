@@ -118,9 +118,9 @@ button .icon{pointer-events:none}
    being cut. The band is a pseudo-element so the header's own box (and drag region) is unchanged. */
 /* No top bar: the header is an invisible drag strip; the transcript scrolls up to the window's top
    edge with no fade or line. */
-/* The conversation scrolls without a visible scrollbar (wheel, trackpad and keys still scroll). */
-.conversation-pane>.transcript{scrollbar-width:none}
-.conversation-pane>.transcript::-webkit-scrollbar{display:none}
+/* The conversation's scrollbar is wide enough to grab, and starts below the invisible header that lies over it. */
+.conversation-pane>.transcript::-webkit-scrollbar{width:10px}
+.conversation-pane>.transcript::-webkit-scrollbar-track{margin-top:var(--header-under,0px)}
 .main-pane{--header-fade:16px;--header-glass:color-mix(in srgb,var(--bg) 84%,transparent);--header-blur:blur(16px) saturate(1.15);--header-band-blur:blur(16px)}
 /* Conversation view: the transcript starts at the window's top edge, under the invisible header
    (pulled up by its height), and its first row sits just below the fade, so nothing is hidden at

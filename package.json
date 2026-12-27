@@ -24,7 +24,7 @@
     "engines:build": "node scripts/release/sidecars.mjs",
     "desktop": "node scripts/release/tauri.mjs dev",
     "package": "node scripts/release/tauri.mjs build",
-    "package:fast": "node scripts/release/tauri.mjs build -- --profile fast-release",
+    "package:fast": "node scripts/release/tauri.mjs build --config src-tauri/tauri.wahcode.conf.json -- --profile fast-release",
     "test": "node --test tests/*.test.mjs tests/transcript-scroll/*.test.mjs",
     "test:rust": "npm run engines:build && cargo test --manifest-path src-tauri/Cargo.toml",
     "release:version": "node scripts/release/set-version.mjs",

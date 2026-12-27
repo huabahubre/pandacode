@@ -207,7 +207,7 @@ pub(crate) fn open_main_window_early(app: &tauri::App) {
     };
     let window = tauri::window::WindowBuilder::from_config(app.handle(), config)
         .and_then(|builder| builder.visible(false).focused(false).build())
-        .unwrap_or_else(|error| crash_guard::desktop_startup_failed(&format!("The PandaCode window could not be opened: {error}")));
+        .unwrap_or_else(|error| crash_guard::desktop_startup_failed(&format!("The WahCode window could not be opened: {error}")));
     install_workspace_events(app.handle(), &window);
     if let Err(error) = boot_composer::install_and_show(&window) {
         eprintln!("Native launch composer unavailable: {error}");
@@ -305,8 +305,8 @@ fn attach_workspace(app: &tauri::AppHandle, attempt: Attach) {
                     // The NSWindow still owns the editable draft. Do not tear it
                     // down or start its handoff timeout until WebKit exists.
                     let result = rfd::MessageDialog::new()
-                        .set_title("PandaCode could not open the workspace")
-                        .set_description("Your draft is still in the window. Retry now, or keep editing and click PandaCode in the Dock to retry later.")
+                        .set_title("WahCode could not open the workspace")
+                        .set_description("Your draft is still in the window. Retry now, or keep editing and click WahCode in the Dock to retry later.")
                         .set_buttons(rfd::MessageButtons::OkCancelCustom("Retry".into(), "Keep Editing".into()))
                         .show();
                     if matches!(result, rfd::MessageDialogResult::Custom(ref label) if label == "Retry") || result == rfd::MessageDialogResult::Ok {

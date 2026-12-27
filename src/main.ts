@@ -90,6 +90,7 @@ import type { BotMessageMarker } from './bot-thread';
 import type { Activity as BotActivity, FailoverAsk } from './bots';
 import { mountExternalLinks } from './external-links';
 import { mountDesktopBrand } from './brand-mark';
+import { brandText } from './brand-name';
 import { starPanda } from './star-panda';
 import { PROJECT_LINKS } from './project-links';
 import { bindMessageActions, messageActionsHtml } from './message-actions';
@@ -2749,6 +2750,7 @@ const toastCountHtml = (count: number): string => `<span class="toast-count" ari
  * marks a notice raised by a failure. An identical notice while it shows only bumps its count, so a screen reader hears
  * "Repeated N times" rather than the whole message again. */
 function notify(text: string, undo?: (() => void) | ToastAction | readonly ToastAction[], options: ToastOptions = {}): void {
+  if (import.meta.env.WAHCODE) text = brandText(text); // Native messages still say PandaCode.
   const toast = $('#toast'), wasVisible = toastVisible(toast), plain = !undo && !options.settle;
   const queued = queueToast({ holding: wasVisible && Boolean(toastSettle), queue: toastQueue }, { text, tone: options.tone, important: options.important, undo, options }, Boolean(options.settle));
   toastQueue = queued.queue;

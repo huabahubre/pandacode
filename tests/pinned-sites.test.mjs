@@ -6,7 +6,7 @@ Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
   getItem: key => memory.get(key) ?? null,
   setItem: (key, value) => memory.set(key, String(value)),
 } });
-const { isPinned, keepsSignIn, pinnedSites, togglePin } = await import('../src/pinned-sites.ts');
+const { isPinned, keepsSignIn, movePin, pinName, pinnedSites, renamePin, togglePin } = await import('../src/pinned-sites.ts');
 
 test('pins toggle by address and survive damaged storage', () => {
   togglePin('https://sites.example/harness/', 'Harness');
@@ -18,6 +18,17 @@ test('pins toggle by address and survive damaged storage', () => {
     memory.set('pandacode.pinnedSites', damaged);
     assert.deepEqual(pinnedSites(), [], damaged);
   }
+});
+
+test('pins rename and move, and the ends of the list hold', () => {
+  memory.clear();
+  for (const name of ['a', 'b', 'c']) togglePin(`https://${name}.example/`, name.toUpperCase());
+  const names = () => pinnedSites().map(pinName).join(' ');
+  movePin('https://c.example/', -1); assert.equal(names(), 'A C B');
+  movePin('https://a.example/', -1); movePin('https://b.example/', 1); movePin('https://gone.example/', 1); assert.equal(names(), 'A C B');
+  movePin('https://a.example/', 1); assert.equal(names(), 'C A B');
+  renamePin('https://a.example/', '  First  '); assert.equal(names(), 'C First B');
+  renamePin('https://a.example/', ' '); assert.equal(names(), 'C a.example B');
 });
 
 test('only the exact origin of a pinned site keeps its sign-in, and never a local server', () => {

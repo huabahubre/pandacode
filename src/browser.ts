@@ -2,12 +2,12 @@ import './browser.css';
 import { call, preview, subscribe, webMode } from './bridge';
 import { escape, icon } from './dom';
 import { mountJevLive, type JevLiveView } from './jev-live';
-import { isPinned, keepsSignIn, pinnedSites, togglePin } from './pinned-sites';
+import { isPinned, keepsSignIn, pinName, pinnedSites, PINS_CHANGED, togglePin } from './pinned-sites';
 import { pageZoom } from './ui-size';
 import type { BrowserAttachment, BrowserBounds, BrowserElement, BrowserScreenshot, BrowserStatus, LocalServer } from './types';
 
 export interface BrowserPanel { close(): Promise<void>; refresh(): void; /** Opens signed out unless `signIn` says the user opened this address, so a caller that forgets it is safe. */ navigate(url: string, signIn?: boolean): Promise<BrowserStatus>; /** A pinned site is open: agents may not read or act on it. */ signedIn(): boolean; watchJev(runId: string): Promise<void>; }
-type Options = { taskId?: string; task(): string | undefined; navigated?(url: string, kept: boolean): void; attach(taskId: string, attachment: BrowserAttachment): void; close(): void; test?(url?: string, anchor?: HTMLElement): void; };
+type Options = { taskId?: string; task(): string | undefined; navigated?(url: string, kept: boolean): void; attach(taskId: string, attachment: BrowserAttachment): void; close(): void; test?(url?: string, anchor?: HTMLElement): void; /** Rename, move or unpin one pin. */ pinMenu(url: string, anchor: HTMLElement): void; };
 // Tauri 2 packs a Linux child webview into the window's GtkBox below the app
 // instead of placing it at the given bounds (set_bounds is a no-op there), so
 // the guest lands in a bottom pane and window resizes fight over the split.
@@ -53,11 +53,11 @@ export async function mountBrowser(host: HTMLElement, options: Options): Promise
     ${tool('back', 'Go back', 'back')}${tool('forward', 'Go forward', 'forward')}${tool('reload', 'Reload page', 'refresh')}
     <form class="browser-address"><span>${icon('globe')}</span><input aria-label="Browser URL" placeholder="Enter URL or localhost port" autocomplete="off" spellcheck="false" inputmode="url"><button type="submit" aria-label="Open URL">${icon('arrow')}</button></form>
     ${tool('pin', 'Pin this site', 'pin')}${tool('pick', 'Attach an element', 'select')}${tool('capture', 'Attach screenshot', 'camera')}${options.test ? tool('test', 'Test with Jev', 'spark') : ''}${tool('close', 'Close browser', 'close')}
-  </div><div class="browser-location"><button type="button" data-browser-action="home">${icon('globe')}Start page</button><span class="browser-page-title"></span><button type="button" class="browser-watch-jev" data-browser-action="watch-jev" hidden>${icon('spark')}Watch Jev</button></div>
+  </div><nav class="browser-pin-bar" aria-label="Pins" hidden></nav><div class="browser-location"><button type="button" data-browser-action="home">${icon('globe')}Start page</button><span class="browser-page-title"></span><button type="button" class="browser-watch-jev" data-browser-action="watch-jev" hidden>${icon('spark')}Watch Jev</button></div>
   <div class="browser-notice" role="status" hidden></div><div class="browser-viewport"><section class="browser-home"><section class="browser-pinned" aria-label="Pinned sites" hidden><div class="browser-home-heading"><h2>Pinned sites</h2></div><div class="browser-servers"></div></section><div class="browser-home-heading"><h2>Local servers</h2>${tool('refresh-ports', 'Refresh local servers', 'refresh')}</div><div class="browser-servers browser-local" aria-label="Local servers"></div><p class="browser-home-hint">Open a server, or enter any website above. Pin a site to keep it here and stay signed in. Agents cannot see pinned sites.</p></section><div class="browser-guest-placeholder" hidden></div></div>`;
   const query = <T extends HTMLElement = HTMLElement>(selector: string) => host.querySelector<T>(selector)!;
   const address = query<HTMLInputElement>('.browser-address input'), viewport = query('.browser-viewport');
-  const notice = query('.browser-notice'), placeholder = query('.browser-guest-placeholder');
+  const pinBar = query('.browser-pin-bar'), notice = query('.browser-notice'), placeholder = query('.browser-guest-placeholder');
   const button = (action: string) => query<HTMLButtonElement>(`[data-browser-action="${action}"]`);
   function tell(message: string): void { notice.textContent = message; notice.hidden = !message; scheduleBounds(); }
   function fail(error: unknown): void { if (!disposed) tell(error instanceof Error ? error.message : String(error)); }
@@ -79,6 +79,8 @@ export async function mountBrowser(host: HTMLElement, options: Options): Promise
     placeholder.hidden = watching || home;
     // While Jev drives, only the navigation hides: Test with Jev and Close browser stay in the row.
     query('.browser-toolbar').toggleAttribute('data-watching', watching);
+    pinBar.hidden = watching || !pinBar.firstElementChild;
+    for (const pin of pinBar.querySelectorAll<HTMLElement>('[data-server-url]')) pin.setAttribute('aria-current', !home && pin.dataset.serverUrl === page() ? 'page' : 'false');
     button('watch-jev').hidden = watching || !jevAvailable;
     // The home view's own heading names it; the way back only shows away from it.
     button('home').hidden = watching || home;
@@ -124,6 +126,7 @@ export async function mountBrowser(host: HTMLElement, options: Options): Promise
   }
   function renderPins(): void {
     const sites = pinnedSites();
+    pinBar.innerHTML = sites.map(site => { const name = escape(pinName(site)), url = escape(site.url); return `<span class="browser-pin-chip" data-pin="${url}"><button type="button" class="browser-pin-open" data-server-url="${url}" title="${url}">${name}</button><button type="button" class="browser-pin-more" data-browser-action="pin-menu" data-pin-url="${url}" aria-haspopup="menu" aria-label="${name} pin actions" title="Rename, move or unpin">${icon('more')}</button></span>`; }).join('');
     query('.browser-pinned').hidden = !sites.length;
     query('.browser-pinned .browser-servers').innerHTML = sites.map(({ url, title }) => { const { host: name, pathname } = new URL(url); return `<div class="browser-pin"><button class="browser-server" type="button" data-server-url="${escape(url)}"><span class="browser-server-icon">${icon('pin')}</span><span><strong>${escape(title || name)}</strong><small>${escape(name + (pathname === '/' ? '' : pathname))}</small></span>${icon('chevron')}</button><button type="button" class="browser-tool" data-browser-action="unpin" data-pin-url="${escape(url)}" aria-label="Unpin ${escape(title || name)}" title="Unpin">${icon('close')}</button></div>`; }).join('');
   }
@@ -186,11 +189,11 @@ export async function mountBrowser(host: HTMLElement, options: Options): Promise
     if (action === 'close') { options.close(); return; }
     if (action === 'refresh-ports') { await refreshServers(); return; }
     if (action === 'home') { options.navigated?.('', false); live?.leave(); await enqueue(() => guest('browser_close')); if (disposed) return; home = true; opened = ''; status = emptyStatus(); pickTask = undefined; tell(''); renderPins(); updateControls(); await refreshServers(); return; }
-    if (action === 'unpin') { togglePin(anchor!.dataset.pinUrl!, ''); renderPins(); address.focus(); return; }
+    if (action === 'unpin') { togglePin(anchor!.dataset.pinUrl!, ''); address.focus(); return; }
+    if (action === 'pin-menu') { options.pinMenu(anchor!.dataset.pinUrl!, anchor!); return; }
     if (action === 'pin') {
       const url = page();
       togglePin(url, status.url === url ? status.title : '');
-      updateControls();
       // The open page lives in the throwaway profile; load it again in the kept one, so signing in here lasts.
       if (!status.kept && keepsSignIn(url)) { await navigate(url, true); if (!disposed) tell('Pinned. If the site asks, sign in once more; it stays signed in from now on.'); }
       return;
@@ -226,6 +229,12 @@ export async function mountBrowser(host: HTMLElement, options: Options): Promise
   function keydown(event: KeyboardEvent): void {
     if (event.key === 'Escape' && status.picking) { event.preventDefault(); event.stopPropagation(); pickTask = undefined; void enqueue(() => guest('browser_pick', { enabled: false })).catch(fail); }
   }
+  function pinContext(event: MouseEvent): void {
+    const chip = (event.target as Element).closest<HTMLElement>('[data-pin]'); if (!chip) return;
+    event.preventDefault(); options.pinMenu(chip.dataset.pin!, chip.querySelector<HTMLElement>('.browser-pin-more')!);
+  }
+  function pinsChanged(): void { renderPins(); updateControls(); scheduleBounds(); }
+  pinBar.addEventListener('contextmenu', pinContext); window.addEventListener(PINS_CHANGED, pinsChanged);
   host.addEventListener('click', click); host.addEventListener('submit', submit); host.addEventListener('keydown', keydown);
   const resize = new ResizeObserver(scheduleBounds); resize.observe(viewport);
   const menus = new Set<Element>();
@@ -258,8 +267,8 @@ export async function mountBrowser(host: HTMLElement, options: Options): Promise
     async navigate(url, signIn) {
       if (disposed) throw new Error('Browser is closed.');
       await navigate(url, signIn);
-      // Agents must not drive a page they cannot read; tell them where it went.
-      if (opensOutside()) throw new Error(webMode ? WEB_NOTICE : LINUX_NOTICE);
+      // Agents must not drive a page they cannot read; tell them where it went. The user (`signIn`) sees the notice.
+      if (opensOutside() && !signIn) throw new Error(webMode ? WEB_NOTICE : LINUX_NOTICE);
       return status;
     },
     signedIn: () => status.kept,
@@ -271,6 +280,7 @@ export async function mountBrowser(host: HTMLElement, options: Options): Promise
       const hiding = guest('browser_bounds', { bounds: bounds(), visible: false }).catch(() => {});
       unlisten.forEach(stop => stop()); window.removeEventListener('resize', scheduleBounds);
       window.removeEventListener('focus', restoreVisibility); document.removeEventListener('visibilitychange', restoreVisibility);
+      window.removeEventListener(PINS_CHANGED, pinsChanged);
       host.removeEventListener('click', click); host.removeEventListener('submit', submit); host.removeEventListener('keydown', keydown);
       await Promise.all([hiding, live?.close(), enqueue(() => guest('browser_close'))]); host.replaceChildren();
     },

@@ -12,13 +12,15 @@ and dialogs temporarily hide the guest view so native content cannot cover them.
 There is no bundled browser engine, proxy server, or idle port polling. Browser
 history and cookies are ephemeral, except for pinned sites.
 
-The pin in the toolbar puts the open site on the start page (`src/pinned-sites.ts`,
-kept in local storage). Every page of a pinned site's origin opens in a second
+The pin in the toolbar puts the open site in the pin list (`src/pinned-sites.ts`,
+kept in local storage). The list shows in the sidebar above Bots, in a row under
+the address bar and on the start page. The three dots on a pin, or a right-click,
+rename it, move it or unpin it. Every page of a pinned site's origin opens in a second
 profile, `pinned-sites` in the app's local data folder, so its sign-in lasts.
 Switching between a pinned site and any other page recreates the guest, because a
 webview cannot change profile. A pinned site has no task: agents cannot read,
 click, type, go back or capture while one is open; the native commands refuse too.
-Only an address the user opens (address bar, start page, pin button) is signed in.
+Only an address the user opens (address bar, a pin, the pin button) is signed in.
 `open_browser`, a run script's preview and a file preview always use the ephemeral
 profile, even for a pinned address, and coming back to a task keeps whichever
 profile its page had. Attaching an element or a

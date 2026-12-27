@@ -53,7 +53,7 @@ pub(crate) fn ask(app: &tauri::AppHandle, message: String) {
     let handle = app.clone();
     app.dialog()
         .message(message)
-        .title("Quit PandaCode?")
+        .title("Quit WahCode?")
         .kind(MessageDialogKind::Warning)
         .buttons(MessageDialogButtons::OkCancelCustom("Quit".into(), "Cancel".into()))
         .show(move |quit| {

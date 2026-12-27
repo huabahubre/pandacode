@@ -10,7 +10,8 @@ const tsconfigRaw = JSON.stringify({ compilerOptions: { target } });
 const brand: Plugin = {
   name: 'wahcode-brand', apply: 'build', enforce: 'pre',
   transform: (code, id) => /[\\/]src[\\/](?!brand-name|pandaos|preview)[^?]*\.ts$/.test(id) ? { code: brandText(code), map: null } : undefined,
-  transformIndexHtml: brandText,
+  // The packaged app also wears the calm chat (src/calm-chat.css): plain text on a plain page.
+  transformIndexHtml: html => brandText(html).replace('<html', '<html data-calm-chat'),
   config: () => ({ define: { 'import.meta.env.WAHCODE': 'true' } }),
 };
 // ES-module workers: the diff highlighter worker (@pierre/diffs) imports Shiki chunks.

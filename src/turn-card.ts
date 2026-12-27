@@ -28,11 +28,14 @@ const FOOT_MS = 160;
 
 const still = (): boolean => document.hidden || !document.documentElement.hasAttribute('data-ready') || prefersReducedMotion();
 
+/** The calm chat (calm-chat.css): full replies and one quiet line per run of tools, on a plain page. Set in the page's HTML by the
+ *  packaged build (vite.config.ts), so it never changes while the page lives. */
+export const calmChat = (): boolean => globalThis.document?.documentElement?.hasAttribute('data-calm-chat') ?? false;
 /** Replies the reader opened (or watched stream in), by turn key (stable when saved ids replace live ones); they stay open across redraws. */
 const openReplies = new Set<string>();
 export const openReply = (key: string): void => { openReplies.add(key); };
 /** Whether a saved reply is drawn open: part of what its markup depends on. */
-export const replyOpen = (key: string): boolean => openReplies.has(key);
+export const replyOpen = (key: string): boolean => calmChat() || openReplies.has(key);
 
 /** The header's elapsed time. Live times carry `data-live` and tick from main.ts's work timer. */
 export function timeHtml(ms: number | null, live = false): string {
@@ -48,7 +51,7 @@ export const SKELETON_HTML = '<div class="turn-card-skeleton" aria-hidden="true"
  *  `unique` (the reply's message id) keeps the element id unique where turn keys repeat. */
 export function replyHtml(content: string, key: string, actions = '', live = false, unique = ''): string {
   // From the key and message, so a redraw produces the same markup and the row can be kept.
-  const id = escape(`turn-reply-${key.replace(/\s/g, '_')}${unique ? `-${unique}` : ''}${live ? '-live' : ''}`), open = live || openReplies.has(key);
+  const id = escape(`turn-reply-${key.replace(/\s/g, '_')}${unique ? `-${unique}` : ''}${live ? '-live' : ''}`), open = live || replyOpen(key);
   return `<div class="turn-card-reply ds-card-inner${live ? ' is-live' : ''}"${open ? ' data-open' : ''} data-reply-key="${escape(key)}" data-turn-key="reply:${escape(key)}"><div class="turn-card-reply-body" id="${id}"><div class="turn-card-reply-content">${content}</div></div>${live ? '' : `<div class="turn-card-reply-row"><button type="button" class="turn-card-more" aria-controls="${id}" aria-expanded="${open}" hidden>${open ? 'Show less' : 'Read more'}</button>${actions}</div>`}</div>`;
 }
 

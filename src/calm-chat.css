@@ -1,0 +1,21 @@
+/* The calm chat (packaged app only: `data-calm-chat` on <html>, vite.config.ts; `calmChat()` in turn-card.ts): a turn is plain
+ * text on a plain page, each run of tools one quiet line where it happened. The code skips the sky, keeps the trace open with
+ * its groups folded and draws replies in full; this file only takes the card look away, in
+ * thread tiles too. Tokens only. */
+
+html[data-calm-chat] .workspace .work-area .turn-card{gap:6px;padding:0;border-color:transparent;border-width:0;background:none;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none}
+html[data-calm-chat] .turn-card>.turn-card-reply{padding:0;border-width:0;background:none;box-shadow:none}
+html[data-calm-chat] .turn-card>.turn-activity>.turn-activity-body{padding:0}
+
+/* The live card's header stays as one flat line: the running step and its time. A saved turn's summary only shows when the
+ * reader closed the trace, so it can always be opened again. */
+html[data-calm-chat] .turn-card>.turn-activity>.turn-activity-summary,html[data-calm-chat] .turn-card-head{padding-inline:0}
+html[data-calm-chat] .turn-card:not(.is-live)>.turn-activity[open]>.turn-activity-summary,
+html[data-calm-chat] .turn-card:not(.is-live)>.turn-card-head:not(:only-child){display:none}
+
+html[data-calm-chat] .turn-card :is(.tool-group-label,.trace-summary-sentence){font-weight:var(--weight-regular)}
+html[data-calm-chat] .turn-card .tool-group-summary:not(:hover){color:var(--muted)}
+html[data-calm-chat] .turn-card :is(.tool-trace-stack,.change-dots,.turn-card-more){display:none}
+
+/* The changed files are the one outlined row. */
+html[data-calm-chat] .turn-card>.turn-changes.turn-card-foot{margin-top:4px;padding:0 4px;border:1px solid var(--ds-border);border-radius:var(--ds-inner-radius)}

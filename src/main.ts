@@ -39,6 +39,7 @@ import './redesign/settings.css';
 import './redesign/board.css';
 import './redesign/bots.css';
 import './voice-dictation.css';
+import './calm-chat.css';
 import { mountActionDock, mountAgents, snapDockDuring } from './action-dock';
 import { watchErrorDockOverlap } from './error-dock-overlap';
 import { createPendingChoiceOpen, openChoiceMenu } from './choice-menu';
@@ -58,7 +59,7 @@ import { installedCatalog, setTeamRecency, TEAM_MODELS_EVENT } from './team-cata
 import { classicTeamSetup, isTeam, namedTeams, sameTeamSetup, teamDetail, TEAM_MODE_EVENT } from './team-mode';
 import { renderCoordination } from './coordination-message';
 import { renderTurnChanges, turnChangesFoot, changeRequest, captureChangeCards, restoreChangeCards, isCombined, mountCombinedReview } from './turn-changes';
-import { SKELETON_HTML, bridgeCard, fadeInFoot, fadeInReply, holdCard, keepReplyOpen, onReplyCollapse, openReply, measureReplies, replyHtml, replyOpen, syncReplyClamp, timeHtml, watchReplies } from './turn-card';
+import { SKELETON_HTML, bridgeCard, calmChat, fadeInFoot, fadeInReply, holdCard, keepReplyOpen, onReplyCollapse, openReply, measureReplies, replyHtml, replyOpen, syncReplyClamp, timeHtml, watchReplies } from './turn-card';
 import { mountWallpapers } from './wallpapers';
 import { mountThreadTiles, paintTileReply, releaseTileReply } from './thread-tiles';
 import { parseSkyTime } from './sky-math';
@@ -2169,7 +2170,7 @@ const wallpapers = mountWallpapers($('.workspace'), $('.main-pane'));
 // Streaming and inactive-window surfaces need their page signals even before the sky mounts.
 watchPageState();
 const skyStreamCount = (): number => state.streams.size;
-const showSky = () => !softwareRenderer && !solidSurfacesEnabled() && !wallpapers.preferences.enabled;
+const showSky = () => !calmChat() && !softwareRenderer && !solidSurfacesEnabled() && !wallpapers.preferences.enabled;
 const sky = lazySky(({ mountSky }) => mountSky($('.main-pane'), $('.workspace'), {
   wanted: showSky,
   fixedMinutes: preview ? parseSkyTime(new URLSearchParams(location.search).get('sky')) : null,
@@ -3658,11 +3659,11 @@ function turnHtml(turn: CardTurn, sessionId: string, chatRows: boolean, thread =
 }
 function turnCardHtml(turn: TranscriptTurn, sessionId: string, thread: Thread): string {
   const decoded = turn.activity.map(message => message.role === 'tool' ? decodeToolActivity(message.content) : undefined);
-  const tools = decoded.filter((tool): tool is ToolActivity => Boolean(tool)), steps = decoded.every(Boolean);
+  const tools = decoded.filter((tool): tool is ToolActivity => Boolean(tool)), steps = !calmChat() && decoded.every(Boolean);
   const time = timeHtml(turn.durationMs);
   const label = tools.length ? foldedLabelHtml(tools) : escape(turn.final ? 'Replied' : turn.errors.length || (turn as ShownTurn).errorsDismissed ? 'Stopped' : 'Worked');
   const head = turn.activity.length
-    ? activityHtml(turn.key, label, savedActivityHtml(turn.activity, steps || activityExpanded(), thread, true), { steps, meta: time })
+    ? activityHtml(turn.key, label, savedActivityHtml(turn.activity, steps || activityExpanded(), thread, true), { steps, meta: time, expanded: calmChat() })
     : `<div class="turn-card-head"><span class="turn-activity-label">${label}</span>${time}</div>`;
   const final = turn.final;
   const reply = final ? replyHtml(messageHtml(final, true, false, thread), turn.key, messageActionsHtml(final.sessionId, final.id, final.id > 0), false, String(final.id)) : '';
@@ -4193,11 +4194,12 @@ function focusedRole(card: HTMLElement): string | undefined {
   if (step) return `[data-tool-key="${CSS.escape(step.dataset.toolKey!)}"] > summary`;
   return CARD_CONTROLS.find(selector => active.matches(selector.replace(':scope > ', '.turn-card > '))) ?? CARD_CONTROLS[0];
 }
-/** Focuses that control in the saved card, else its header (a step folded out of reach has no focus to take). */
+/** Focuses that control in the saved card, else its header (a step folded out of reach has no focus to take), else a group of
+ * its tools or a reply button (the calm chat hides the header of an open trace). */
 function refocusCard(card: HTMLElement, selector: string): void {
   // A tool the reader was in has already been restored (restoreTools); only focus the page dropped is taken back.
   if (document.activeElement && document.activeElement !== document.body) return;
-  for (const target of [card.querySelector<HTMLElement>(selector), card.querySelector<HTMLElement>(CARD_CONTROLS[0])]) {
+  for (const target of [selector, CARD_CONTROLS[0], '.tool-group-summary', '.turn-card-reply [data-message-action]'].map(role => card.querySelector<HTMLElement>(role))) {
     // A step inside a folded group of a narrated turn: its group opens so the step can take focus.
     for (let group = target?.parentElement?.parentElement?.closest<HTMLDetailsElement>('details.tool-group'); group && card.contains(group); group = group.parentElement?.closest<HTMLDetailsElement>('details.tool-group')) group.open = true;
     target?.focus({ preventScroll: true });
@@ -4318,9 +4320,9 @@ function savedToolKey(message: Message): string {
 }
 function activityExpanded(): boolean { return localStorage.getItem('pandacode.activityExpanded') === 'true'; }
 /** `labelHtml` is escaped by the caller. `steps` turns hang their calls straight off the rail (no group headers). */
-function activityHtml(key: string, labelHtml: string, body: string, options: { live?: boolean; steps?: boolean; title?: string; meta?: string } = {}): string {
-  const { live = false, steps = live, title, meta = '' } = options;
-  const open = live || state.view === 'board' || activityExpanded();
+function activityHtml(key: string, labelHtml: string, body: string, options: { live?: boolean; steps?: boolean; title?: string; meta?: string; expanded?: boolean } = {}): string {
+  const { live = false, steps = live, title, meta = '', expanded = false } = options;
+  const open = live || expanded || state.view === 'board' || activityExpanded();
   return `<details class="turn-activity${live ? ' live-activity' : ''}${steps ? ' is-steps' : ''}" data-turn-key="${escape(key)}"${open ? ' open' : ''}><summary class="turn-activity-summary"${title ? ` title="${escape(title)}"` : ''}><span class="turn-activity-label">${labelHtml}</span>${meta}${icon('chevron')}</summary><div class="turn-activity-body">${body}</div></details>`;
 }
 type ToolGroupView = { key: string; toolKeys: string[]; open: boolean; focused: boolean };
@@ -4342,9 +4344,9 @@ function restoreToolGroups(root: ParentNode, views: ToolGroupView[]): void {
   });
 }
 type TurnView = { key: string; open: boolean; focused: boolean; toolKeys: string[] };
-/** A finished live turn folds unless the reader keeps one of its tools open, the board shows it, or Settings expands activity. */
+/** A finished live turn folds unless the reader keeps one of its tools open, the board shows it, or Settings expands activity. In the calm chat its trace stays, each run of tools folded to its line. */
 function liveTurnStaysOpen(turn: HTMLElement): boolean {
-  return state.view === 'board' || activityExpanded() || readingTrace(turn);
+  return state.view === 'board' || activityExpanded() || readingTrace(turn) || (calmChat() && turn.matches('.turn-card > .turn-activity'));
 }
 /** Live turns are left out unless asked for or being read: the saved turn starts folded (see foldSavedTurn). */
 function captureTurns(root: ParentNode, live = false): TurnView[] {

@@ -21,9 +21,15 @@ export function advertisedModelsOnly(provider: ProviderId): boolean {
 
 export const modelPickerVisibilityKey = (provider: ProviderId) => `pandacode.model-picker.hidden.${provider}`;
 
+/** The packaged WahCode page (vite.config.ts) lists few harnesses and one tab per model source. */
+export const listsModelSources = () => globalThis.document?.documentElement?.hasAttribute('data-calm-chat') ?? false;
+const LISTED_FIRST: readonly ProviderId[] = ['claude', 'opencode'];
+
+/** '1' hides and '0' shows; without either, WahCode shows only its short list. */
 export function showsInModelPicker(provider: ProviderId): boolean {
-  try { return localStorage.getItem(modelPickerVisibilityKey(provider)) !== '1'; }
-  catch { return true; }
+  let stored: string | null = null;
+  try { stored = localStorage.getItem(modelPickerVisibilityKey(provider)); } catch { /* Defaults apply. */ }
+  return stored === null ? !listsModelSources() || LISTED_FIRST.includes(provider) : stored !== '1';
 }
 
 export function modelChoices(provider: ProviderId, catalog: ProviderModel[], current = ''): ProviderModel[] {
@@ -61,6 +67,16 @@ export function modelEndpointLabels(provider: ProviderId, models: readonly Pick<
     if (label && (counts.get(JSON.stringify([name, label])) ?? 0) > 1) labels.set(id, `${label} · ${id}`);
   }
   return labels;
+}
+
+const priceTag = (price: number) => `$${(price / 1_000_000).toLocaleString('en', { minimumFractionDigits: price % 1_000_000 ? 2 : 0, maximumFractionDigits: 3 })}`;
+
+/** "in / out" per million tokens. OpenCode also reports 0 for a price it does not know, so a zero is
+ *  "Free" only at home or when the model's own ID says so. Empty when the harness reports no price. */
+export function modelPrice({ id, inputPrice, outputPrice, atHome }: ProviderModel): string {
+  if (inputPrice === undefined || outputPrice === undefined) return '';
+  if (inputPrice || outputPrice) return `${priceTag(inputPrice)} / ${priceTag(outputPrice)}`;
+  return atHome || /[:/-]free$/.test(id) ? 'Free' : 'No price listed';
 }
 
 export function tokenCount(value: number): string {

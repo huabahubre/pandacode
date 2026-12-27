@@ -3032,7 +3032,8 @@ function loadModels(id: ProviderId): Promise<ProviderModel[]> {
         if (id === 'local' && models.length) entry.installed = true;
         if (providersKnown) keepProviderCatalog(state.providers);
       }
-      if (session()?.provider === id) { refreshModelLabels(); renderComposer(); }
+      // The open picker asked for this list, and a composer redraw would close it.
+      if (session()?.provider === id) { refreshModelLabels(); if (!modelPickerCleanup) renderComposer(); }
       else refreshTeamProgress();
       if (changed) window.dispatchEvent(new CustomEvent(TEAM_MODELS_EVENT, { detail: id }));
     }

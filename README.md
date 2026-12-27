@@ -4,8 +4,10 @@ This is a fork of PandaCode: https://github.com/aicodeking/pandacode
 
 Differences: the app never opens Claude Code's login file (usage comes from
 `claude -p /usage`), updates are off unless you turn them on, the packaged
-app shows a calm chat (plain text on a plain page, `src/calm-chat.css`), and it
-is called WahCode and wears a red panda ("wah" is another name for it). The
+app shows a calm chat (plain text on a plain page, `src/calm-chat.css`), its
+model list shows only Claude Code and your OpenCode sources, each with its place
+and price (more in Settings → Agents → Providers), and it is called WahCode and
+wears a red panda ("wah" is another name for it). The
 source, the data folder and the upstream services keep the name PandaCode, so
 upstream changes still merge and existing data stays where it is; see
 `src/brand-name.ts`.

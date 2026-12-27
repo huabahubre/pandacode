@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { advertisedModelsOnly, contextFill, modelEndpointLabels, modelLimits, tokenCount } from '../src/model-catalog.ts';
+import { advertisedModelsOnly, contextFill, modelEndpointLabels, modelLimits, modelPrice, tokenCount } from '../src/model-catalog.ts';
 import { approvalMode, approvalModes } from '../src/approval-modes.ts';
 
 test('advertisedModelsOnly restricts Antigravity along with GitHub Copilot and Devin', () => {
@@ -9,6 +9,16 @@ test('advertisedModelsOnly restricts Antigravity along with GitHub Copilot and D
   assert.equal(advertisedModelsOnly('devin'), true);
   assert.equal(advertisedModelsOnly('claude'), false);
   assert.equal(advertisedModelsOnly('codex'), false);
+});
+
+test('modelPrice calls a zero free only at home or when the ID says so', () => {
+  const zero = { inputPrice: 0, outputPrice: 0 };
+  assert.equal(modelPrice({ id: 'openrouter/lab/large', inputPrice: 37_500, outputPrice: 10_000_000 }), '$0.038 / $10');
+  assert.equal(modelPrice({ id: 'openrouter/lab/large', inputPrice: 270_000, outputPrice: 1_100_000 }), '$0.27 / $1.10');
+  assert.equal(modelPrice({ id: 'attic/one', atHome: true, ...zero }), 'Free');
+  assert.equal(modelPrice({ id: 'openrouter/lab/one:free', ...zero }), 'Free');
+  assert.equal(modelPrice({ id: 'openrouter/auto', ...zero }), 'No price listed');
+  assert.equal(modelPrice({ id: 'attic/one', atHome: true }), '');
 });
 
 test('modelLimits reads the reported context and output limits, and omits the ones missing', () => {

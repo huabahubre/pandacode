@@ -738,6 +738,81 @@ test('OpenCode picker identifies and searches endpoints while selecting the exac
   }));
 });
 
+// The packaged WahCode page carries data-calm-chat (vite.config.ts).
+const packaged = (page: Page) => page.route(url => url.pathname === '/', async route => {
+  const response = await route.fetch();
+  await route.fulfill({ response, body: (await response.text()).replace('<html', '<html data-calm-chat') });
+});
+const sources = [
+  { id: 'openrouter/lab/large', name: 'Large', description: '', inputPrice: 1_250_000, outputPrice: 10_000_000 },
+  { id: 'openrouter/lab/small:free', name: 'Small', description: '', inputPrice: 0, outputPrice: 0 },
+  { id: 'openrouter/lab/unpriced', name: 'Unpriced', description: '', inputPrice: 0, outputPrice: 0 },
+  { id: 'opencode/cloud-pickle', name: 'Cloud Pickle', description: '', inputPrice: 0, outputPrice: 0 },
+  { id: 'attic/home-model', name: 'Home Model', description: '', inputPrice: 0, outputPrice: 0, sourceName: 'Attic', atHome: true },
+];
+
+test('WahCode lists Claude Code and one tab per OpenCode source, with where it runs and what it costs', async ({ page }) => {
+  await packaged(page);
+  await page.addInitScript(models => { (window as any).__pickerOpenCode = { models, selectedModelIds: [], error: null }; }, sources);
+  await open(page, '/');
+  const harnesses = picker(page).locator('.model-menu-tab[data-view^="h:"]');
+  await expect(harnesses).toHaveCount(3);
+  expect(await harnesses.evaluateAll(tabs => tabs.map(tab => tab.getAttribute('aria-label') ?? tab.textContent))).toEqual(expect.arrayContaining(['Claude Code', 'Attic', 'OpenRouter']));
+  const heading = picker(page).locator('.model-menu-list .model-menu-group-heading');
+  const rows = picker(page).locator('.model-menu-list [role=option]');
+  await expect(heading).toHaveText('Cloud · uses your Claude plan');
+
+  await picker(page).getByRole('tab', { name: 'Attic', exact: true }).click();
+  await expect(heading).toHaveText('Runs at home · free');
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toHaveAccessibleName('Attic · Home Model · Free');
+
+  await picker(page).getByRole('tab', { name: 'OpenRouter', exact: true }).click();
+  await expect(heading).toHaveText('Cloud, paid · price per 1M tokens in / out');
+  await expect(rows.locator('.model-menu-price')).toHaveText(['$1.25 / $10', 'Free', 'No price listed']);
+  expect(await heading.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+
+  // Mixed lists say what each row costs, Claude's plan included.
+  await search(page).fill('claude');
+  await expect(rows.and(page.locator('[data-provider=claude]')).first().locator('.model-menu-price')).toHaveText('Plan');
+
+  // OpenCode's own cloud stays out, in search too.
+  await search(page).fill('pickle');
+  await expect(rows.and(page.locator('[data-model^="opencode/"]'))).toHaveCount(0);
+  await search(page).fill('home');
+  await picker(page).getByRole('option', { name: 'Attic · Home Model · Free' }).click();
+  await expect.poll(async () => (await task(page)).model).toBe('attic/home-model');
+  await trigger(page).click();
+  await expect(picker(page).getByRole('tab', { selected: true })).toHaveAccessibleName('Attic');
+  await expect(currentOption(page)).toHaveAccessibleName('Attic · Home Model · Free');
+  await expect(picker(page).getByRole('tab', { name: 'Codex', exact: true })).toHaveCount(0);
+
+  // Settings switches a harness on by storing '0'.
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => localStorage.setItem('pandacode.model-picker.hidden.codex', '0'));
+  await trigger(page).click();
+  await expect(picker(page).getByRole('tab', { name: 'Codex', exact: true })).toHaveCount(1);
+});
+
+test('WahCode keeps one OpenCode tab without own sources, and a cloud model only while it is in use', async ({ page }) => {
+  await packaged(page);
+  await page.addInitScript(models => { (window as any).__pickerOpenCode = { models, selectedModelIds: [], error: null }; }, sources.filter(model => model.id.startsWith('opencode/')));
+  await open(page, '/');
+  await picker(page).getByRole('tab', { name: 'OpenCode', exact: true }).click();
+  await picker(page).getByRole('option', { name: /Cloud Pickle/ }).click();
+  await expect.poll(async () => (await task(page)).model).toBe('opencode/cloud-pickle');
+  await page.evaluate(models => {
+    (window as any).__pickerOpenCode.models = models;
+    // The app keeps a catalog for a while, so move past that.
+    const now = Date.now;
+    Date.now = () => now() + 24 * 60 * 60 * 1000;
+  }, sources);
+  await trigger(page).click();
+  await expect(picker(page).getByRole('tab', { name: 'Attic', exact: true })).toBeVisible();
+  await expect(picker(page).getByRole('tab', { selected: true })).toHaveAccessibleName('OpenCode');
+  await expect(currentOption(page)).toHaveAttribute('data-model', 'opencode/cloud-pickle');
+});
+
 test('hidden harnesses stay out of the rail, search, Recent and catalog requests', async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem('pandacode.model-picker.hidden.claude', '1');

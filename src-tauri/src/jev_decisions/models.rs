@@ -1,9 +1,14 @@
 //! Decision models a user can pick in Jev settings. TypeSafe's and the local Laya list are
 //! built in; OpenRouter's public catalog is fetched only when the dropdown opens for it.
+//! The same public catalog also rates the chat models WahCode's model list shows.
 use serde::{Deserialize, Serialize};
-use std::time::Duration;
+use std::{collections::HashMap, time::{Duration, Instant}};
 
 const OPENROUTER_MODELS: &str = "https://openrouter.ai/api/v1/models?output_modalities=decisions";
+const OPENROUTER_CHAT_MODELS: &str = "https://openrouter.ai/api/v1/models";
+const RATINGS_AGE: Duration = Duration::from_secs(24 * 60 * 60);
+/// The model list waits for ratings, so give up early and show it without them.
+const RATINGS_TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_CATALOG: usize = 8 * 1024 * 1024;
 const TIMEOUT: Duration = Duration::from_secs(12);
 
@@ -96,7 +101,7 @@ fn parse(bytes: &[u8]) -> Result<Vec<DecisionModel>, String> {
     Ok(models)
 }
 
-async fn fetch(url: &str) -> Result<Vec<DecisionModel>, String> {
+async fn download(url: &str) -> Result<Vec<u8>, String> {
     let mut response = super::api::client()?
         .get(url)
         .timeout(TIMEOUT)
@@ -117,7 +122,46 @@ async fn fetch(url: &str) -> Result<Vec<DecisionModel>, String> {
         }
         bytes.extend_from_slice(&chunk);
     }
-    parse(&bytes)
+    Ok(bytes)
+}
+
+async fn fetch(url: &str) -> Result<Vec<DecisionModel>, String> {
+    parse(&download(url).await?)
+}
+
+/// Artificial Analysis' intelligence index (0 to 100) by OpenRouter model ID. Most
+/// models have none, and an entry of another shape is skipped, not an error.
+fn parse_ratings(bytes: &[u8]) -> HashMap<String, u8> {
+    let catalog: serde_json::Value = serde_json::from_slice(bytes).unwrap_or_default();
+    catalog["data"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| {
+            let rating = entry["benchmarks"]["artificial_analysis"]["intelligence_index"].as_f64()?;
+            (0.0..=100.0)
+                .contains(&rating)
+                .then(|| Some((entry["id"].as_str()?.to_owned(), rating.round() as u8)))?
+        })
+        .collect()
+}
+
+/// Ratings from OpenRouter's public model list, fetched without a key and kept for a day.
+/// Empty when it cannot be read; the next call tries again.
+pub(crate) async fn ratings() -> HashMap<String, u8> {
+    static CACHE: tokio::sync::Mutex<Option<(Instant, HashMap<String, u8>)>> = tokio::sync::Mutex::const_new(None);
+    let mut cache = CACHE.lock().await;
+    if let Some((_, ratings)) = cache.as_ref().filter(|(at, _)| at.elapsed() < RATINGS_AGE) {
+        return ratings.clone();
+    }
+    let ratings = match tokio::time::timeout(RATINGS_TIMEOUT, download(OPENROUTER_CHAT_MODELS)).await {
+        Ok(Ok(bytes)) => parse_ratings(&bytes),
+        _ => HashMap::new(),
+    };
+    if !ratings.is_empty() {
+        *cache = Some((Instant::now(), ratings.clone()));
+    }
+    ratings
 }
 
 pub(crate) async fn list(provider: &str) -> Result<Vec<DecisionModel>, String> {
@@ -171,6 +215,20 @@ mod tests {
         assert_eq!(typesafe()[0].id, "jev-1.13.0");
         assert_eq!(laya()[0].id, "laya-system-one");
         assert!(OPENROUTER_MODELS.ends_with("?output_modalities=decisions"));
+    }
+
+    #[test]
+    fn reads_ratings_and_skips_what_it_cannot_use() {
+        let ratings = parse_ratings(br#"{"data":[
+            {"id":"lab/large","benchmarks":{"artificial_analysis":{"intelligence_index":64.6}}},
+            {"id":"lab/unrated","benchmarks":{"artificial_analysis":{"intelligence_index":null}}},
+            {"id":"lab/none"},
+            {"id":"lab/odd","benchmarks":"soon"},
+            {"id":"lab/huge","benchmarks":{"artificial_analysis":{"intelligence_index":1200}}},
+            {"benchmarks":{"artificial_analysis":{"intelligence_index":50}}}]}"#);
+        assert_eq!(ratings, HashMap::from([("lab/large".to_owned(), 65)]));
+        assert!(parse_ratings(b"nope").is_empty());
+        assert!(parse_ratings(b"{}").is_empty());
     }
 
     #[tokio::test]

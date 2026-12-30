@@ -1,5 +1,5 @@
 import type { ContextUsage, Provider, ProviderId, ProviderModel } from './types';
-import { advertisedModelsOnly, fallbackModel, listsModelSources, modelChoices, modelEndpointLabel, modelEndpointLabels, modelPrice, showsInModelPicker, tokenCount } from './model-catalog';
+import { advertisedModelsOnly, fallbackModel, listsModelSources, modelChoices, modelEndpointLabel, modelEndpointLabels, modelPrice, showsInModelPicker, sortModels, tokenCount, type ModelSort } from './model-catalog';
 import { escape, icon, isImeKey } from './dom';
 import { providerLogo } from './provider-logos';
 import { showPopover, hidePopover } from './popover-motion';
@@ -55,6 +55,13 @@ function rememberRecent(provider: ProviderId, model: string): void {
 const optionKey = (button: HTMLElement) => `${button.dataset.provider}:${button.dataset.model}`;
 const includes = (values: string[], query: string) => values.some(value => value.toLowerCase().includes(query));
 let pickerCount = 0;
+/** The order chosen for paid sources, kept while the app runs; null is recent models first. */
+let sort: ModelSort | null = null;
+/** Each click: the useful end first (cheapest, best rated), then the other, then off. */
+function nextSort(by: ModelSort['by']): ModelSort | null {
+  const first = by === 'cost';
+  return sort?.by !== by ? { by, rising: first } : sort.rising === first ? { by, rising: !first } : null;
+}
 
 /** A harness's catalog and availability. In WahCode, OpenCode is one group per model source; `about` says where it runs and what it costs. */
 type Group = { key: string; provider: Provider; name: string; logo: string; locked: boolean; unavailable: boolean; failure: string; models: ProviderModel[]; endpoints: Map<string, string>; source?: boolean; about?: string };
@@ -77,7 +84,7 @@ function bySource(group: Group, inUse: string): Group[] {
     return {
       ...group, key: `${group.key}/${endpoint}`, name, models, endpoints: new Map<string, string>(), source: true,
       logo: ['', 'opencode'].includes(endpoint) ? group.logo : icon(home ? 'server' : 'globe'),
-      about: home ? paid ? 'Runs at home' : 'Runs at home · free' : paid ? 'Cloud, paid · price per 1M tokens in / out' : 'Cloud',
+      about: home ? paid ? 'Runs at home' : 'Runs at home · free' : paid ? 'Paid · per 1M tokens in / out' : 'Cloud',
     };
   }).sort((a, b) => Number(b.models.some(model => model.atHome)) - Number(a.models.some(model => model.atHome)));
 }
@@ -109,6 +116,11 @@ export function openModelPicker(options: ModelPickerOptions): ModelPickerHandle 
     <div class="model-menu-body">
       <div class="model-menu-rail" role="tablist" aria-orientation="horizontal" aria-label="Harnesses"></div>
       <div class="model-menu-back" hidden></div>
+      <div class="model-menu-sort" role="group" aria-label="Sort models" hidden>
+        <span></span>
+        <button type="button" data-sort="rating" title="Rating out of 100: the Artificial Analysis intelligence index, higher is better">Rating <i aria-hidden="true"></i></button>
+        <button type="button" data-sort="cost" title="Sort by output price, then input price">Cost <i aria-hidden="true"></i></button>
+      </div>
       <div class="model-menu-list" id="${uid}-list" role="listbox" aria-label="Models"></div>
     </div>
     <div class="model-menu-actions">
@@ -120,6 +132,7 @@ export function openModelPicker(options: ModelPickerOptions): ModelPickerHandle 
     <p class="model-menu-pending" role="status" hidden>Applying…</p>`;
   const actions = panel.querySelector<HTMLElement>('.model-menu-actions')!;
   const back = panel.querySelector<HTMLElement>('.model-menu-back')!;
+  const sortRow = panel.querySelector<HTMLElement>('.model-menu-sort')!;
   const search = panel.querySelector<HTMLInputElement>('input')!;
   const rail = panel.querySelector<HTMLElement>('.model-menu-rail')!;
   const list = panel.querySelector<HTMLElement>('.model-menu-list')!;
@@ -296,7 +309,7 @@ export function openModelPicker(options: ModelPickerOptions): ModelPickerHandle 
     const selected = isCurrent(row);
     const endpoint = custom ? '' : group.endpoints.get(model.id) ?? '';
     const context = model.contextWindow ? tokenCount(model.contextWindow) : '';
-    const title = [model.disabledReason, endpoint, model.contextWindow ? `${context} context` : '', model.maxOutputTokens ? `${tokenCount(model.maxOutputTokens)} max output` : '', model.description || (model.name !== model.id && model.id !== 'default' ? model.id : '')].filter(Boolean).join(' · ');
+    const title = [model.disabledReason, endpoint, model.rating !== undefined ? `Rating ${model.rating} of 100` : '', model.contextWindow ? `${context} context` : '', model.maxOutputTokens ? `${tokenCount(model.maxOutputTokens)} max output` : '', model.description || (model.name !== model.id && model.id !== 'default' ? model.id : '')].filter(Boolean).join(' · ');
     const local = group.provider.id === 'local';
     const builtin = model.localHostBuiltin ?? /^local-(?:mlx|ollama)\//.test(model.id);
     // Older inventory replies include the endpoint labels in a prefixed description.
@@ -308,9 +321,11 @@ export function openModelPicker(options: ModelPickerOptions): ModelPickerHandle 
     const hostName = local && !builtin ? model.localHostName || legacy?.[3] : undefined;
     // The Claude tab's heading already names the plan, so there the context stays.
     const price = custom ? '' : group.source ? modelPrice(model) || 'No price listed' : mixed && group.about ? 'Plan' : '';
-    const accessible = custom ? `Use "${model.id}" with ${group.name}` : [endpoint || group.name, model.name, runtime, scopeBadge, hostName, price].filter(Boolean).join(' · ');
+    const rating = !mixed && group.source && model.rating !== undefined ? `Rating ${model.rating}` : '';
+    const accessible = custom ? `Use "${model.id}" with ${group.name}` : [endpoint || group.name, model.name, runtime, scopeBadge, hostName, rating, price].filter(Boolean).join(' · ');
     const source = endpoint || (mixed && !runtime ? group.name : '');
     const meta = (source ? `<span class="model-menu-source">${escape(source)}</span>` : '')
+      + (rating ? `<span class="model-menu-rating">${model.rating}</span>` : '')
       + (price ? `<span class="model-menu-price">${escape(price)}</span>` : context && (!mixed || (view === 'all' && !query)) ? `<span class="model-menu-context">${escape(context)}</span>` : '');
     const badges = [runtime, hostName ? undefined : scopeBadge].filter(Boolean)
       .map(label => `<span class="model-menu-runtime">${escape(label === 'OpenAI-compatible' ? 'OpenAI' : label)}</span>`).join('');
@@ -319,6 +334,23 @@ export function openModelPicker(options: ModelPickerOptions): ModelPickerHandle 
     const label = hostName ? `<span class="model-menu-label">${nameHtml}<span class="model-menu-endpoint">${escape(hostName)}</span></span>` : nameHtml;
     const detail = group.failure || (group.locked ? 'New task required' : group.unavailable && !custom ? 'Unavailable' : title);
     return `<button type="button" role="option" tabindex="-1" class="model-menu-option${hostName ? ' has-endpoint' : ''}${selected ? ' model-menu-current' : ''}${custom ? ' model-menu-custom' : ''}" data-provider="${group.provider.id}" data-model="${escape(model.id)}" data-available="${!disabled}" aria-label="${escape(accessible)}" title="${escape(custom ? accessible : detail || model.name)}" ${selected ? 'aria-current="true"' : ''} ${disabled ? 'aria-disabled="true" disabled' : ''}>${mixed ? group.logo : ''}${label}${meta || badges ? `<span class="model-menu-meta">${badges}${meta}</span>` : ''}${selected ? icon('check', 'model-menu-check') : custom ? icon('plus', 'model-menu-check') : ''}</button>`;
+  }
+
+  /** Above the list, so it stays put while the list scrolls. Only a source that charges has anything to sort. */
+  function renderSort(group: Group | undefined): boolean {
+    const shown = Boolean(group?.source && !group.locked && !group.unavailable && group.models.some(model => model.inputPrice || model.outputPrice));
+    sortRow.hidden = !shown;
+    if (!shown) return false;
+    sortRow.querySelector('span')!.textContent = group!.about ?? '';
+    sortRow.querySelectorAll<HTMLButtonElement>('button').forEach(button => {
+      const by = button.dataset.sort as ModelSort['by'];
+      const active = sort?.by === by ? sort : null;
+      button.hidden = by === 'rating' && !group!.models.some(model => model.rating !== undefined);
+      button.setAttribute('aria-pressed', String(Boolean(active)));
+      button.setAttribute('aria-label', `Sort by ${by}${active ? `, ${active.rising ? 'lowest' : 'highest'} first` : ''}`);
+      button.querySelector('i')!.textContent = active ? active.rising ? '↑' : '↓' : '↕';
+    });
+    return true;
   }
 
   function railItem(key: string, logo: string, name: string, classes = '', tip = name): string {
@@ -402,6 +434,7 @@ export function openModelPicker(options: ModelPickerOptions): ModelPickerHandle 
     // A query temporarily replaces any destination without changing its return path.
     let markup = '';
     let total = 0;
+    const sortable = renderSort(!query && view === providerView && !providersStatus ? manual : undefined);
     if (query) {
       total += matchedTeams.length;
       markup += matchedTeams.map(teamRow).join('');
@@ -428,10 +461,10 @@ export function openModelPicker(options: ModelPickerOptions): ModelPickerHandle 
     } else {
       const group = manual;
       if (group) {
-        const visible = orderedModels(group.provider.id, group.models);
+        const visible = sortable && sort ? sortModels(group.models, sort) : orderedModels(group.provider.id, group.models);
         total = visible.length;
         const status = group.locked ? '<span>New task required</span>' : group.failure ? `<span data-tip="${escape(group.failure)}">Unavailable</span>` : group.unavailable ? '<span>Unavailable</span>' : `<span data-catalog-loading="${group.provider.id}" hidden>Loading…</span>`;
-        markup = group.locked || group.unavailable ? `<div class="model-menu-group-heading" role="status">${status}</div>` : status + (group.about ? `<div class="model-menu-group-heading"><span>${escape(group.about)}</span></div>` : '');
+        markup = group.locked || group.unavailable ? `<div class="model-menu-group-heading" role="status">${status}</div>` : status + (group.about && !sortable ? `<div class="model-menu-group-heading"><span>${escape(group.about)}</span></div>` : '');
         if (group.provider.id === 'local' && !group.failure && !catalogLoading.has('local')) {
           if (!teamSelected && current.provider === 'local' && current.model && current.model !== 'default' && !currentModel().model) {
             const fallback = fallbackModel('local', current.model);
@@ -713,7 +746,7 @@ export function openModelPicker(options: ModelPickerOptions): ModelPickerHandle 
 
   function cycleFocus(backwards: boolean): void {
     if (expanded) disclose();
-    const stops = [search, ...panel.querySelectorAll<HTMLElement>('[role="tab"][tabindex="0"], .model-menu-back button, [data-action="settings-page"], .model-menu-actions button, .model-menu-setting')]
+    const stops = [search, ...panel.querySelectorAll<HTMLElement>('[role="tab"][tabindex="0"], .model-menu-back button, .model-menu-sort button, [data-action="settings-page"], .model-menu-actions button, .model-menu-setting')]
       .filter(stop => !stop.closest('[hidden]') && !stop.matches(':disabled,[aria-disabled="true"]'));
     const index = stops.findIndex(stop => stop.contains(document.activeElement));
     const next = index < 0 ? (backwards ? stops.length - 1 : 0) : (index + (backwards ? -1 : 1) + stops.length) % stops.length;
@@ -760,6 +793,16 @@ export function openModelPicker(options: ModelPickerOptions): ModelPickerHandle 
       disclose();
       void saveChoice(selected, id);
     }
+  });
+  sortRow.addEventListener('click', event => {
+    const button = (event.target as Element).closest<HTMLButtonElement>('[data-sort]');
+    if (!button || pending) return;
+    sort = nextSort(button.dataset.sort as ModelSort['by']);
+    activeKey = '';
+    renderChoices();
+    // A new order starts at its top, not at the model in use.
+    setActive(enabledButtons()[0]);
+    list.scrollTop = 0;
   });
   list.addEventListener('click', event => {
     const button = (event.target as Element).closest<HTMLButtonElement>('.model-menu-option');

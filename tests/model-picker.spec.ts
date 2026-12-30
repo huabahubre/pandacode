@@ -744,7 +744,8 @@ const packaged = (page: Page) => page.route(url => url.pathname === '/', async r
   await route.fulfill({ response, body: (await response.text()).replace('<html', '<html data-calm-chat') });
 });
 const sources = [
-  { id: 'openrouter/lab/large', name: 'Large', description: '', inputPrice: 1_250_000, outputPrice: 10_000_000 },
+  { id: 'openrouter/lab/large', name: 'Large', description: '', inputPrice: 1_250_000, outputPrice: 10_000_000, rating: 61 },
+  { id: 'openrouter/lab/medium', name: 'Medium', description: '', inputPrice: 300_000, outputPrice: 1_200_000, rating: 37 },
   { id: 'openrouter/lab/small:free', name: 'Small', description: '', inputPrice: 0, outputPrice: 0 },
   { id: 'openrouter/lab/unpriced', name: 'Unpriced', description: '', inputPrice: 0, outputPrice: 0 },
   { id: 'opencode/cloud-pickle', name: 'Cloud Pickle', description: '', inputPrice: 0, outputPrice: 0 },
@@ -768,9 +769,11 @@ test('WahCode lists Claude Code and one tab per OpenCode source, with where it r
   await expect(rows).toHaveAccessibleName('Attic · Home Model · Free');
 
   await picker(page).getByRole('tab', { name: 'OpenRouter', exact: true }).click();
-  await expect(heading).toHaveText('Cloud, paid · price per 1M tokens in / out');
-  await expect(rows.locator('.model-menu-price')).toHaveText(['$1.25 / $10', 'Free', 'No price listed']);
-  expect(await heading.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+  await expect(heading).toHaveCount(0);
+  const paid = picker(page).locator('.model-menu-sort > span');
+  await expect(paid).toHaveText('Paid · per 1M tokens in / out');
+  await expect(rows.locator('.model-menu-price')).toHaveText(['$1.25 / $10', '$0.30 / $1.20', 'Free', 'No price listed']);
+  expect(await paid.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
 
   // Mixed lists say what each row costs, Claude's plan included.
   await search(page).fill('claude');
@@ -792,6 +795,49 @@ test('WahCode lists Claude Code and one tab per OpenCode source, with where it r
   await page.evaluate(() => localStorage.setItem('pandacode.model-picker.hidden.codex', '0'));
   await trigger(page).click();
   await expect(picker(page).getByRole('tab', { name: 'Codex', exact: true })).toHaveCount(1);
+});
+
+test('WahCode sorts a paid source by cost and rating, by mouse and keyboard', async ({ page }) => {
+  await packaged(page);
+  await page.addInitScript(models => { (window as any).__pickerOpenCode = { models, selectedModelIds: [], error: null }; }, sources);
+  await open(page, '/');
+  const sorting = picker(page).getByRole('group', { name: 'Sort models' });
+  const names = picker(page).locator('.model-menu-list .model-menu-name');
+  await expect(sorting).toHaveCount(0);
+  await picker(page).getByRole('tab', { name: 'OpenRouter', exact: true }).click();
+  await expect(names).toHaveText(['Large', 'Medium', 'Small', 'Unpriced']);
+  await expect(picker(page).getByRole('option').first()).toHaveAccessibleName('OpenRouter · Large · Rating 61 · $1.25 / $10');
+
+  const cost = sorting.locator('[data-sort=cost]'), rating = sorting.locator('[data-sort=rating]');
+  await expect(cost).toHaveText('Cost ↕');
+  await cost.click();
+  await expect(names).toHaveText(['Small', 'Medium', 'Large', 'Unpriced']);
+  await expect(cost).toHaveText('Cost ↑');
+  await expect(cost).toHaveAccessibleName('Sort by cost, lowest first');
+  await expect(cost).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(names).toHaveText(['Large', 'Medium', 'Small', 'Unpriced']);
+  await expect(cost).toHaveText('Cost ↓');
+  await page.keyboard.press('Shift+Tab');
+  await expect(rating).toBeFocused();
+  await page.keyboard.press('Space');
+  await expect(cost).toHaveText('Cost ↕');
+  await expect(rating).toHaveText('Rating ↓');
+  await rating.click();
+  await expect(names).toHaveText(['Medium', 'Large', 'Small', 'Unpriced']);
+
+  // The order stays for the next opening; a third click turns it off.
+  await page.keyboard.press('Escape');
+  await trigger(page).click();
+  await picker(page).getByRole('tab', { name: 'OpenRouter', exact: true }).click();
+  await expect(rating).toHaveText('Rating ↑');
+  await rating.click();
+  await expect(rating).toHaveAttribute('aria-pressed', 'false');
+  await expect(names).toHaveText(['Large', 'Medium', 'Small', 'Unpriced']);
+
+  // Home models and search results have nothing to sort.
+  await picker(page).getByRole('tab', { name: 'Attic', exact: true }).click();
+  await expect(sorting).toHaveCount(0);
 });
 
 test('WahCode keeps one OpenCode tab without own sources, and a cloud model only while it is in use', async ({ page }) => {

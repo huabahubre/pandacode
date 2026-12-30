@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { advertisedModelsOnly, contextFill, modelEndpointLabels, modelLimits, modelPrice, tokenCount } from '../src/model-catalog.ts';
+import { advertisedModelsOnly, contextFill, modelEndpointLabels, modelLimits, modelPrice, sortModels, tokenCount } from '../src/model-catalog.ts';
 import { approvalMode, approvalModes } from '../src/approval-modes.ts';
 
 test('advertisedModelsOnly restricts Antigravity along with GitHub Copilot and Devin', () => {
@@ -19,6 +19,22 @@ test('modelPrice calls a zero free only at home or when the ID says so', () => {
   assert.equal(modelPrice({ id: 'openrouter/lab/one:free', ...zero }), 'Free');
   assert.equal(modelPrice({ id: 'openrouter/auto', ...zero }), 'No price listed');
   assert.equal(modelPrice({ id: 'attic/one', atHome: true }), '');
+});
+
+test('sortModels orders by cost or rating and keeps unknown ones last both ways', () => {
+  const models = [
+    { id: 'openrouter/lab/unpriced', inputPrice: 0, outputPrice: 0, rating: 40 },
+    { id: 'openrouter/lab/dear', inputPrice: 5_000_000, outputPrice: 25_000_000, rating: 65 },
+    { id: 'openrouter/lab/one:free', inputPrice: 0, outputPrice: 0 },
+    { id: 'openrouter/lab/cheap-in', inputPrice: 100_000, outputPrice: 400_000, rating: 12 },
+    { id: 'openrouter/lab/cheap', inputPrice: 200_000, outputPrice: 400_000 },
+  ];
+  const order = (by, rising) => sortModels(models, { by, rising }).map(model => model.id.split('/')[2]);
+  assert.deepEqual(order('cost', true), ['one:free', 'cheap-in', 'cheap', 'dear', 'unpriced']);
+  assert.deepEqual(order('cost', false), ['dear', 'cheap', 'cheap-in', 'one:free', 'unpriced']);
+  assert.deepEqual(order('rating', false), ['dear', 'unpriced', 'cheap-in', 'one:free', 'cheap']);
+  assert.deepEqual(order('rating', true), ['cheap-in', 'unpriced', 'dear', 'one:free', 'cheap']);
+  assert.equal(models[0].id, 'openrouter/lab/unpriced');
 });
 
 test('modelLimits reads the reported context and output limits, and omits the ones missing', () => {

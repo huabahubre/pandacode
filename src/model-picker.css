@@ -43,6 +43,13 @@ html[data-theme] .model-menu-search input{flex:1;min-width:0;padding:0;border:0;
 .model-menu-group-name{flex:1;min-width:0;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:var(--type-subheading);font-weight:var(--type-subheading-weight);letter-spacing:var(--tracking-none);line-height:var(--type-subheading-leading);}
 .model-menu-group-heading>span:not(.model-menu-group-name){color:var(--faint);font-size:var(--type-caption);line-height:var(--type-caption-leading);white-space:nowrap}
 
+/* The paid source's heading, with its sort buttons above the prices. */
+.model-menu .model-menu-sort{display:flex;flex:none;align-items:center;gap:2px;min-height:var(--row);margin-inline:4px;padding-inline-start:var(--space-2);color:var(--muted);font-size:var(--type-caption);line-height:var(--type-caption-leading)}
+.model-menu-sort span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--faint)}
+.model-menu .model-menu-sort button{gap:3px;min-height:24px;padding:2px 6px;white-space:nowrap}
+.model-menu .model-menu-sort button[aria-pressed=true]{background:var(--ds-fill-hover);color:var(--text)}
+.model-menu-sort i{width:1ch;font-style:normal;text-align:center}
+
 /* Explicit end columns keep every context aligned, including rows without a check. */
 .model-menu .model-menu-option{
   display:grid;grid-template-columns:[label] minmax(0,1fr) [meta] auto [check] var(--icon-md);
@@ -54,7 +61,9 @@ html[data-theme] .model-menu-search input{flex:1;min-width:0;padding:0;border:0;
 .model-menu-name,.model-menu-label{grid-column:label;min-width:0}
 .model-menu-label{display:grid;gap:2px}
 .model-menu-meta{grid-column:meta;display:flex;align-items:center;gap:8px;justify-content:flex-end;min-width:0;max-width:10rem;text-align:end;font-variant-numeric:tabular-nums}
-.model-menu-context,.model-menu-price,.model-menu-meta-count{white-space:nowrap}
+.model-menu-context,.model-menu-price,.model-menu-rating,.model-menu-meta-count{white-space:nowrap}
+.model-menu-rating{padding-inline:4px;border:1px solid var(--ds-border);border-radius:var(--radius-chip);background:var(--ds-card-inner);color:var(--text)}
+.model-menu-rating+.model-menu-price{min-width:4.25rem}
 .model-menu-meta:has(>.model-menu-price){max-width:12rem}
 .model-menu-source:has(+.model-menu-price){min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .model-menu-check{grid-column:check;grid-row:1;color:var(--text)}

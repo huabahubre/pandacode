@@ -79,6 +79,16 @@ export function modelPrice({ id, inputPrice, outputPrice, atHome }: ProviderMode
   return atHome || /[:/-]free$/.test(id) ? 'Free' : 'No price listed';
 }
 
+export type ModelSort = { by: 'cost' | 'rating'; rising: boolean };
+
+/** Cost compares the output price, then the input price. Models without a price or rating stay last both ways. */
+export function sortModels(models: readonly ProviderModel[], { by, rising }: ModelSort): ProviderModel[] {
+  const known = (model: ProviderModel) => by === 'rating' ? model.rating !== undefined : !['', 'No price listed'].includes(modelPrice(model));
+  const compare = (a: ProviderModel, b: ProviderModel) => by === 'rating' ? a.rating! - b.rating!
+    : a.outputPrice! - b.outputPrice! || a.inputPrice! - b.inputPrice!;
+  return [...models.filter(known).sort((a, b) => rising ? compare(a, b) : compare(b, a)), ...models.filter(model => !known(model))];
+}
+
 export function tokenCount(value: number): string {
   return new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 }).format(value);
 }

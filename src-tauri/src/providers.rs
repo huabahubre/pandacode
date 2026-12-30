@@ -914,6 +914,9 @@ pub struct ModelInfo {
     pub input_price: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub output_price: Option<u64>,
+    /// OpenRouter models only: Artificial Analysis' intelligence index, 0 to 100.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rating: Option<u8>,
     /// The endpoint's display name from the user's OpenCode configuration.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub source_name: Option<String>,
@@ -2092,6 +2095,20 @@ fn label_sources(models: &mut [ModelInfo], sources: &std::collections::BTreeMap<
             model.source_name = name.clone();
             model.at_home = *at_home;
         }
+    }
+}
+
+/// Rate the OpenRouter models. Only the model list asks for this: it is a network request,
+/// which `list_model_catalog` and its other callers must not make.
+pub(crate) async fn rate_openrouter(models: &mut [ModelInfo]) {
+    if models.iter().any(|model| model.id.starts_with("openrouter/")) {
+        apply_ratings(models, &crate::jev_decisions::models::ratings().await);
+    }
+}
+
+fn apply_ratings(models: &mut [ModelInfo], ratings: &std::collections::HashMap<String, u8>) {
+    for model in models {
+        model.rating = model.id.strip_prefix("openrouter/").and_then(|id| ratings.get(id)).copied();
     }
 }
 
@@ -6895,6 +6912,14 @@ echo --include-hook-events
         for other in [&models[0], &models[2]] {
             assert_eq!((other.source_name.as_deref(), other.at_home), (None, false));
         }
+    }
+
+    #[test]
+    fn ratings_reach_only_openrouter_models() {
+        let mut models: Vec<_> = ["openrouter/lab/large", "openrouter/lab/small", "attic/lab/large"]
+            .map(|id| super::ModelInfo { id: id.into(), ..Default::default() }).into();
+        super::apply_ratings(&mut models, &[("lab/large".to_owned(), 61)].into());
+        assert_eq!(models.iter().map(|model| model.rating).collect::<Vec<_>>(), [Some(61), None, None]);
     }
 
     #[test]

@@ -1264,7 +1264,10 @@ pub struct OpenCodeModels {
 pub async fn list_opencode_models() -> Result<OpenCodeModels> {
     let selected_model_ids = opencode_model_ids()?;
     let (models, error) = match crate::providers::list_model_catalog("opencode", None).await {
-        Ok(models) => (models, None),
+        Ok(mut models) => {
+            crate::providers::rate_openrouter(&mut models).await;
+            (models, None)
+        }
         Err(error) => (Vec::new(), Some(error)),
     };
     Ok(OpenCodeModels {

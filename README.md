@@ -6,9 +6,9 @@ Differences: the app never opens Claude Code's login file (usage comes from
 `claude -p /usage`), updates are off unless you turn them on, the packaged
 app shows a calm chat (plain text on a plain page, `src/calm-chat.css`), its
 model list shows only Claude Code and your OpenCode sources, each with its place
-and price (more in Settings → Agents → Providers), and it is called WahCode and
-wears a red panda ("wah" is another name for it). The
-source, the data folder and the upstream services keep the name PandaCode, so
+and price (more in Settings → Agents → Providers), sorts OpenRouter by cost and
+rating, and it is called WahCode and wears a red panda ("wah" is another name for
+it). The source, the data folder and the upstream services keep the name PandaCode, so
 upstream changes still merge and existing data stays where it is; see
 `src/brand-name.ts`.
 
@@ -361,6 +361,7 @@ sends, where it goes and what starts it.
 | Asking your Claude Code for usage when PandaCode can't read it (on by default; Settings → Providers → Claude Code → Let PandaCode ask Claude Code for usage when it can’t read it): PandaCode runs your installed Claude Code once, `claude -p /usage` (a local command: no model call, nothing billed), with only its config folder, network and process settings (its telemetry, error reports, nonessential traffic and self-update turned off for this run), which lets Claude Code refresh and save its own login if it needs to, as when you open it (it may answer from its own snapshot instead). PandaCode never writes Claude Code's credentials | Whatever Claude Code itself contacts to refresh its login and read usage (Anthropic) | Only during a Claude usage check that can't read usage (an expired, rejected or missing login, a Keychain or network problem, a rate limit with no saved reading; never for an API-key or other non-subscription setup, a locked Keychain or a Keychain read you denied unless you press Refresh), at most once per Claude setup every 15 minutes (a Refresh you press may run it once more), less often while runs keep failing (up to every 2 hours), never two at once, and never inside a rate limit's server-set wait (after it, a new rate limit with no or an old saved reading may run it); never while the setting is off |
 | Public model price list (for cost estimates) | `raw.githubusercontent.com` | Daily |
 | PandaCode's own updates (`latest.json` on this repository's latest release) | `github.com` | At launch and about every 6 hours only if you turn Settings → About → Updates on |
+| Ratings for the model list: OpenRouter's public model list, which carries the Artificial Analysis intelligence index | `openrouter.ai` | Only when OpenCode's models load and include OpenRouter ones, then kept for a day; no key is sent |
 | Jev decision model list (optional) | `openrouter.ai` | Only when you choose OpenRouter for Jev decisions and open the model menu or press Refresh; no key is sent |
 | Jev decisions on OpenRouter (optional) | `openrouter.ai` | Only when you choose OpenRouter in Settings → Tools → Add-ons → Jev and run a decision check; sends the selected evidence with your key |
 | Jev decisions on TypeSafe (optional, the default service): sends the selected evidence with your key | TypeSafe | Only when you save a TypeSafe key in Jev's setup and run a decision check |

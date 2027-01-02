@@ -467,7 +467,7 @@ export const CONTROLS = [
   { file: 'src/usage-limit.css', selector: '.limit-banner .limit-continue', reason: 'Continue is a button.' },
   { file: 'src/machine-orchestration.css', selector: ':is(.machine-quiet,.machine-primary)', reason: 'Quiet and primary are 24px buttons.' },
   { file: 'src/token-saver.css', selector: '.saver-tighten', reason: 'Tighten is a text button.' },
-  { file: 'src/redesign/conversation.css', selector: '.conversation-pane .composer-tray :is(.model-picker,.mode-picker,.composer-team-button,.composer-saver-button,.composer-council-button)', reason: 'Model and mode pickers are composer-tray buttons alongside the other tray buttons.' },
+  { file: 'src/redesign/conversation.css', selector: '.conversation-pane .composer-tray :is(.model-picker,.effort-picker,.mode-picker,.composer-team-button,.composer-saver-button,.composer-council-button)', reason: 'Model and mode pickers are composer-tray buttons alongside the other tray buttons.' },
   { file: 'src/redesign/conversation.css', selector: '.composer-tray .composer-context>:is(.composer-computer,.composer-local,.branch-chip,.link-chip)', reason: 'Composer computer and local triggers are composer-tray buttons alongside the branch and link chips.' },
 ];
 

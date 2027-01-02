@@ -63,7 +63,7 @@ import { SKELETON_HTML, bridgeCard, calmChat, fadeInFoot, fadeInReply, holdCard,
 import { mountWallpapers } from './wallpapers';
 import { mountThreadTiles, paintTileReply, releaseTileReply } from './thread-tiles';
 import { parseSkyTime } from './sky-math';
-import { TASK_DESCRIPTION_PREVIEW_LENGTH, type AgentEvent, type BranchList, type BrowserAttachment, type ContextUsage, type FileEntry, type GitCompare, type GitStatus, type JournalWatermark, type LiveTextSnapshot, type Message, type MessagePage, type Mode, type OpenThreadPayload, type Project, type Provider, type ProviderId, type ProviderModel, type Session, type TaskLink, type TaskStage, type ToolActivity, type TurnChanges, type TurnChangeDiff, type WorktreeRemoval, type WorktreeStatus } from './types';
+import { TASK_DESCRIPTION_PREVIEW_LENGTH, type AgentEvent, type BranchList, type BrowserAttachment, type ContextUsage, type FileEntry, type GitCompare, type GitStatus, type JournalWatermark, type LiveTextSnapshot, type Message, type MessagePage, type Mode, type OpenThreadPayload, type Project, type Provider, type ProviderId, type ProviderModel, type Session, type TaskLink, type TaskStage, type ToolActivity, type TurnChanges, type TurnChangeDiff, type WorktreeRemoval, type WorktreeStatus, type ReasoningEffort } from './types';
 import type { BrowserPanel } from './browser';
 import { call, chooseFolder, getToolOutput, loomSearchCold, loomSetObservedSessions, nativeDesktop, preview, subscribe, webMode } from './bridge';
 // Take the access token out of the address bar as early as possible.
@@ -112,7 +112,7 @@ import { animateMotion, prefersReducedMotion, restoreReducedMotion } from './red
 import { markSoftwareRenderer } from './gpu-renderer';
 import { currentTheme, setTheme } from './theme';
 import { palette, SKY_SCENE } from './palette';
-import { contextFill, contextSummary, fallbackModel, parseContextUsage } from './model-catalog';
+import { contextFill, contextSummary, fallbackModel, listsModelSources, parseContextUsage } from './model-catalog';
 import { chooseThreadPaneClosed, syncThreadPane, THREAD_PANE_SHORTCUT, threadPaneTip } from './thread-pane';
 import type { OpenCodeModels } from './preview-opencode';
 import { SECTIONS } from './settings-sections';
@@ -751,6 +751,8 @@ function syncTeamButton(): void {
   if (model) model.disabled = (running && !team && !botForThread()) || toggling;
   const mode = document.querySelector<HTMLButtonElement>('#mode-picker-trigger');
   if (mode) mode.disabled = running || toggling;
+  const effort = document.querySelector<HTMLButtonElement>('#effort-picker-trigger');
+  if (effort) effort.disabled = running || toggling;
   trayStateChanged();
 }
 function applyRouting(ticket: number, next: RoutingStatus): boolean {
@@ -2656,10 +2658,21 @@ function modelLabel(s?: Session, withEffort = true): string {
 /** The trigger's effort word and a faster speed's name; none for a named team, whose workers set their own. */
 function effortLabel(s: Session): string {
   if (teams.get(s.id)?.config.rosterOnly) return '';
-  const model = selectedModel(s), tier = s.codexSettings?.serviceTier;
-  const effort = s.reasoningEffort ? model.reasoningEfforts?.find(effort => effort.id === s.reasoningEffort)?.name ?? s.reasoningEffort : '';
-  const speed = tier ? model.speedTiers?.find(speed => speed.id === tier)?.name ?? '' : '';
-  return [effort, speed].filter(Boolean).join(' · ');
+  return [effortName(s), speedName(s)].filter(Boolean).join(' · ');
+}
+const effortName = (s: Session) => s.reasoningEffort ? selectedModel(s).reasoningEfforts?.find(effort => effort.id === s.reasoningEffort)?.name ?? s.reasoningEffort : '';
+function speedName(s: Session): string {
+  const tier = s.codexSettings?.serviceTier;
+  return tier ? selectedModel(s).speedTiers?.find(speed => speed.id === tier)?.name ?? '' : '';
+}
+/** What the model trigger's pill says: in WahCode the effort has its own button, so only the speed. */
+const modelPillLabel = (s: Session) => listsModelSources() ? teams.get(s.id)?.config.rosterOnly ? '' : speedName(s) : effortLabel(s);
+/** The levels WahCode's effort button offers: none for a team, whose setup owns them, or a model without any. */
+function effortLevels(s: Session): ReasoningEffort[] {
+  const team = teams.get(s.id)?.config;
+  if (team && !team.auto) return [];
+  const levels = selectedModel(s).reasoningEfforts ?? [];
+  return s.reasoningEffort && !levels.some(level => level.id === s.reasoningEffort) ? [...levels, { id: s.reasoningEffort, name: s.reasoningEffort, description: '' }] : levels;
 }
 /** The trigger's logo, or a named team's stacked roster. */
 function triggerLogo(s: Session): string {
@@ -2686,7 +2699,7 @@ function modelTitle(s: Session): string {
 }
 function refreshModelLabels(): void {
   const s = session(); if (!s) return;
-  const name = modelLabel(s, false), effort = effortLabel(s);
+  const name = modelLabel(s, false), effort = modelPillLabel(s);
   document.querySelectorAll<HTMLElement>('[data-model-label]').forEach(label => { if (label.textContent !== name) label.textContent = name; });
   document.querySelectorAll<HTMLElement>('[data-effort-label]').forEach(label => { if (label.textContent !== effort) label.textContent = effort; label.hidden = !effort; label.closest<HTMLElement>('.model-effort-pill')?.toggleAttribute('hidden', !effort); });
   const teamLabel = teamModelLabel(s);
@@ -2700,6 +2713,13 @@ function refreshModelLabels(): void {
   modelTrigger?.setAttribute('data-tip', modelTitle(s));
   const logo = modelTrigger?.querySelector<HTMLElement>('[data-logo]'), nextLogo = triggerLogo(s);
   if (logo && logo.dataset.logo !== /data-logo="([^"]*)"/.exec(nextLogo)?.[1]) logo.outerHTML = nextLogo;
+  const effortTrigger = document.querySelector<HTMLElement>('#effort-picker-trigger');
+  if (effortTrigger) {
+    const label = effortName(s) || 'Default', text = effortTrigger.querySelector('span')!;
+    effortTrigger.hidden = !effortLevels(s).length;
+    effortTrigger.setAttribute('aria-label', `Effort: ${label}`);
+    if (text.textContent !== label) text.textContent = label;
+  }
   const modeTrigger = document.querySelector<HTMLElement>('#mode-picker-trigger');
   const mode = composerApprovalMode(s);
   if (modeTrigger && modeTrigger.dataset.tip !== modeTip(mode)) {
@@ -5655,7 +5675,7 @@ function composerToolbarHtml({ tools, context }: ComposerToolbar): string {
 }
 function composerToolbarContents(s: Session, modelLocked: boolean, modeLocked: boolean): ComposerToolbar {
   return {
-    tools: `<div class="composer-tools">${modelTriggerHtml(s, modelLocked, true)}${modeTriggerHtml(s, modeLocked, true)}${teamButton(s)}${tokenSaver.button(s.id)}${s.remoteDevice ? '' : council.button(s.id)}${designModeAvailable(s) ? designMode.button(s.id) : ''}</div>`,
+    tools: `<div class="composer-tools">${modelTriggerHtml(s, modelLocked, true)}${effortTriggerHtml(s, modeLocked, true)}${modeTriggerHtml(s, modeLocked, true)}${teamButton(s)}${tokenSaver.button(s.id)}${s.remoteDevice ? '' : council.button(s.id)}${designModeAvailable(s) ? designMode.button(s.id) : ''}</div>`,
     context: `${contextReadoutHtml(s)}${contextBarHtml(s, newTaskView())}`,
   };
 }
@@ -5967,8 +5987,14 @@ const caretPark = installCaretPark({
 });
 /** The composer's harness/model trigger. `main` marks the open thread's (its id and the labels refreshModelLabels updates). */
 function modelTriggerHtml(s: Session, locked: boolean, main = false): string {
-  const teamLabel = teamModelLabel(s), effort = effortLabel(s);
-  return `<button type="button" ${main ? 'id="model-picker-trigger" ' : ''}class="model-picker" data-action="model" aria-label="${escape(`Model: ${modelLabel(s)}`)}" aria-description="${escape(['Choose harness and model', teamLabel].filter(Boolean).join('. '))}" aria-haspopup="dialog" aria-expanded="false" data-tip="${escape(modelTitle(s))}" ${locked ? 'disabled' : ''}>${triggerLogo(s)}<span class="model-detail"${main ? ' data-model-label' : ''}>${escape(modelLabel(s, false))}</span><span class="model-effort-pill" ${effort ? '' : 'hidden'}>${GAUGE_ICON}<span class="model-effort"${main ? ' data-effort-label' : ''} ${effort ? '' : 'hidden'}>${escape(effort)}</span></span><span class="team-model-count"${main ? ' data-team-model-label' : ''} ${teamLabel ? '' : 'hidden'}>${teamLabel}</span>${icon('down')}</button>`;
+  const teamLabel = teamModelLabel(s), effort = modelPillLabel(s);
+  return `<button type="button" ${main ? 'id="model-picker-trigger" ' : ''}class="model-picker" data-action="model" aria-label="${escape(`Model: ${modelLabel(s)}`)}" aria-description="${escape(['Choose harness and model', teamLabel].filter(Boolean).join('. '))}" aria-haspopup="dialog" aria-expanded="false" data-tip="${escape(modelTitle(s))}" ${locked ? 'disabled' : ''}>${triggerLogo(s)}<span class="model-detail"${main ? ' data-model-label' : ''}>${escape(modelLabel(s, false))}</span><span class="model-effort-pill" ${effort ? '' : 'hidden'}>${listsModelSources() ? '' : GAUGE_ICON}<span class="model-effort"${main ? ' data-effort-label' : ''} ${effort ? '' : 'hidden'}>${escape(effort)}</span></span><span class="team-model-count"${main ? ' data-team-model-label' : ''} ${teamLabel ? '' : 'hidden'}>${teamLabel}</span>${icon('down')}</button>`;
+}
+/** WahCode's effort button next to the model; hidden while the model has no levels. */
+function effortTriggerHtml(s: Session, disabled: boolean, main = false): string {
+  if (!listsModelSources()) return '';
+  const label = escape(effortName(s) || 'Default');
+  return `<button type="button" ${main ? 'id="effort-picker-trigger" ' : ''}class="effort-picker" data-action="effort" aria-label="Effort: ${label}" data-tip="Reasoning effort" aria-haspopup="dialog" aria-expanded="false" ${effortLevels(s).length ? '' : 'hidden '}${disabled ? 'disabled' : ''}>${GAUGE_ICON}<span>${label}</span></button>`;
 }
 function modeTriggerHtml(s: Session, disabled: boolean, main = false): string {
   const behavior = composerApprovalMode(s);
@@ -8332,7 +8358,7 @@ const btwPanel = createLazyBtwPanel({
     const send = running
       ? `${teams.get(side.id) ? '' : `<button type="button" class="steer-button" data-btw="steer" title="Send into the side thread's running turn (${shortcut('Enter')})" aria-label="Steer the side thread">${icon('spark')}<span>Steer</span></button>`}<button type="button" class="send-button stop-button" data-action="stop" title="Stop the side thread" aria-label="Stop side thread">${icon('stop')}</button>`
       : `<button type="submit" class="send-button btw-send" aria-label="Send to side thread" title="Send to side thread (${shortcut('Enter')})" ${busy || finishingStreams.has(side.id) ? 'disabled' : ''}>${icon('arrow')}</button>`;
-    return `<div class="composer-tools">${modelTriggerHtml(side, running || busy)}<span class="composer-separator"></span>${modeTriggerHtml(side, running || busy)}</div>${send}`;
+    return `<div class="composer-tools">${modelTriggerHtml(side, running || busy)}${effortTriggerHtml(side, running || busy)}<span class="composer-separator"></span>${modeTriggerHtml(side, running || busy)}</div>${send}`;
   },
   menuBusy: root => Boolean(root.querySelector('[aria-expanded="true"]') || (pendingMenuOpen && root.contains(pendingMenuOpen.anchor))),
   bindActions: root => { bindMessageActions(root, {
@@ -9851,6 +9877,36 @@ async function configureComposerModel(
 }
 
 /** `target`: the task whose composer holds `anchor` (the open thread's, or the By the way panel's side thread). */
+/** Saves a task's reasoning effort, unless it changed hands while its menu was open. */
+async function saveEffort(selected: Session, reasoningEffort: string | null, current: () => boolean, generation: number): Promise<void> {
+  if (!current() || generation !== state.generation || isRunning(selected.id) || taskBusyConfiguring(selected.id)) throw new Error('Select the task again to change its reasoning effort.');
+  if (isBtwDraft(selected)) { saveBtwDraft(selected, { reasoningEffort }); return; }
+  while (provisionalCorrections.has(selected.id)) await provisionalCorrections.get(selected.id)?.catch(() => undefined);
+  if (!current() || generation !== state.generation || isRunning(selected.id) || taskBusyConfiguring(selected.id)) throw new Error('Select the task again to change its reasoning effort.');
+  configuringSessions.add(selected.id);
+  try {
+    const updated = await call<Session>('set_reasoning_effort', { sessionId: selected.id, reasoningEffort });
+    if (selected.id === state.sessionId) resetPrewarm();
+    rememberEffort(updated.provider, reasoningEffort ?? null);
+    const index = state.sessions.findIndex(s => s.id === selected.id); if (index >= 0) state.sessions[index] = updated;
+    if (selected.id !== state.sessionId) btwPanel.refresh();
+    else {
+      refreshModelLabels();
+      syncOverlayContext({ projectId: updated.projectId, provider: updated.provider, model: updated.model || 'default', mode: updated.mode, reasoningEffort: updated.reasoningEffort ?? null });
+    }
+  } finally { configuringSessions.delete(selected.id); }
+}
+async function showEffort(anchor: HTMLElement, target = session()): Promise<void> {
+  const s = target; if (!s || isRunning(s.id) || taskBusyConfiguring(s.id)) return;
+  const generation = state.generation, inPanel = s.id !== state.sessionId;
+  const current = () => inPanel ? (btwSideTask() ?? btwDraftTask())?.id === s.id : s.id === state.sessionId;
+  const efforts = effortLevels(s); if (!efforts.length) return;
+  await showChoices(anchor, async () => {
+    const { effortSlider } = await import('./effort-picker');
+    return { title: 'Reasoning effort', width: 300, items: [], onSelect: () => undefined,
+      content: effortSlider({ efforts, value: s.reasoningEffort ?? null, fallback: selectedModel(s).defaultReasoningEffort, save: effort => saveEffort(s, effort, current, generation) }) };
+  });
+}
 async function showModel(anchor: HTMLElement, target = session()): Promise<void> {
   // Pressed while New task still waits for the harness list: the picker opens on the task it makes.
   if (taskCreation && target?.id === state.sessionId && !anchor.closest('.btw-panel')) { await taskCreation; anchor = document.querySelector<HTMLElement>('#model-picker-trigger') ?? anchor; target = session(); }
@@ -9904,24 +9960,8 @@ async function showModel(anchor: HTMLElement, target = session()): Promise<void>
     canSwitchProvider: true, allowLocal: !selected.cloud,
     loadModels: device ? id => remoteModels(device, id) : loadModels, loadProviders: device ? () => remoteProviders(device) : providersKnown ? undefined : () => providersReady,
     recent: device ? undefined : recentModels, onClose: () => { modelPickerCleanup = undefined; },
-    onEffortSelect: async reasoningEffort => {
-      if (!current() || generation !== state.generation || isRunning(selected.id) || taskBusyConfiguring(selected.id)) throw new Error('Select the task again to change its reasoning effort.');
-      if (isBtwDraft(selected)) { saveBtwDraft(selected, { reasoningEffort }); return; }
-      while (provisionalCorrections.has(selected.id)) await provisionalCorrections.get(selected.id)?.catch(() => undefined);
-      if (!current() || generation !== state.generation || isRunning(selected.id) || taskBusyConfiguring(selected.id)) throw new Error('Select the task again to change its reasoning effort.');
-      configuringSessions.add(selected.id);
-      try {
-        const updated = await call<Session>('set_reasoning_effort', { sessionId: selected.id, reasoningEffort });
-        if (selected.id === state.sessionId) resetPrewarm();
-        rememberEffort(updated.provider, reasoningEffort ?? null);
-        const index = state.sessions.findIndex(s => s.id === selected.id); if (index >= 0) state.sessions[index] = updated;
-        if (inPanel) btwPanel.refresh();
-        else if (selected.id === state.sessionId) {
-          refreshModelLabels();
-          syncOverlayContext({ projectId: updated.projectId, provider: updated.provider, model: updated.model || 'default', mode: updated.mode, reasoningEffort: updated.reasoningEffort ?? null });
-        }
-      } finally { configuringSessions.delete(selected.id); }
-    },
+    // WahCode sets the effort from its own button next to the model.
+    onEffortSelect: listsModelSources() ? undefined : effort => saveEffort(selected, effort, current, generation),
     // Speed is stored natively per task (Codex service tier, Claude fast mode); a side-thread draft has no task yet.
     onSpeedSelect: isBtwDraft(selected) ? undefined : async tier => {
       if (!current() || generation !== state.generation || isRunning(selected.id) || taskBusyConfiguring(selected.id)) throw new Error('Select the task again to change its speed.');
@@ -12316,6 +12356,7 @@ async function action(name: string, element: HTMLElement): Promise<void> {
     case 'open-url': if (element.dataset.url) await openExternalUrl(element.dataset.url); break;
     case 'board-import': github.showImport(state.projectFilter || project()?.id || state.projects[0]?.id || ''); break;
     case 'model': await showModel(element, actionTask(element)); break;
+    case 'effort': await showEffort(element, actionTask(element)); break;
     case 'change-task-project': await showProjectPicker(element); break;
     case 'mode': await showMode(element, actionTask(element)); break;
     case 'filter-projects': await showProjectFilter(element); break;

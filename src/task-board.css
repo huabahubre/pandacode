@@ -102,7 +102,7 @@ html[data-native-platform=macos] .board-view .workspace-header{padding-left:var(
 .side-thread .composer-context .composer-local{display:none}
 .side-thread .composer-tools{flex-wrap:wrap;gap:5px}
 .side-thread .composer-toolbar{gap:5px}
-.side-thread .model-picker,.side-thread .mode-picker{font-size:var(--type-body)}
+.side-thread .model-picker,.side-thread .effort-picker,.side-thread .mode-picker{font-size:var(--type-body)}
 .side-thread .composer-separator{display:none}
 .board-view .send-button{width:var(--control);height:var(--control);flex-shrink:0}
 .board-view .pending-comments{font-size:var(--type-meta);color:var(--muted);padding:16px 0;line-height:var(--type-meta-leading)}

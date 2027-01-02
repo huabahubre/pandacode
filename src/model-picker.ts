@@ -3,6 +3,7 @@ import { advertisedModelsOnly, fallbackModel, listsModelSources, modelChoices, m
 import { escape, icon, isImeKey } from './dom';
 import { providerLogo } from './provider-logos';
 import { showPopover, hidePopover } from './popover-motion';
+import { reducedMotion, releaseOnEnd, springKeyframes } from './motion';
 import { TEAM_MODELS_EVENT } from './team-catalog';
 
 /** A named agent team from Settings, offered beside the models. `detail` is one line ("lead · N workers"); `roster` its harnesses. */
@@ -33,6 +34,8 @@ type ModelPickerOptions = {
 const RECENT_LIMIT = 5;
 const WIDTH = 336;
 const MAX_HEIGHT = 440;
+/** WahCode's rating and price columns need more room. */
+const SOURCES_WIDTH = 384;
 /** The harness list row while `loadProviders` is out; the search field then says "Loading models…". */
 const PROVIDERS_LOADING = 'Loading…';
 const recentKey = (provider: ProviderId) => `pandacode.recent-models.${provider}`;
@@ -88,6 +91,14 @@ function bySource(group: Group, inUse: string): Group[] {
     };
   }).sort((a, b) => Number(b.models.some(model => model.atHome)) - Number(a.models.some(model => model.atHome)));
 }
+/** A short slide and fade; reduced motion keeps the fade. */
+function slideIn(element: HTMLElement, x: number, from = 0.15): void {
+  if (document.hidden || typeof element.animate !== 'function') return;
+  const { keyframes, duration } = reducedMotion()
+    ? { keyframes: [{ opacity: from }, { opacity: 1 }], duration: 120 }
+    : springKeyframes({ response: 0.34 }, progress => ({ opacity: from + (1 - from) * Math.min(1, progress * 1.3), translate: `${x * (1 - progress)}px` }));
+  try { releaseOnEnd(element.animate(keyframes, { duration, easing: 'linear' })); } catch { /* Shown without motion. */ }
+}
 /** The settings disclosures: reasoning effort and speed tier. */
 type Kind = 'effort' | 'speed';
 type Choice = { id: string; name: string; description: string };
@@ -107,13 +118,16 @@ export function openModelPicker(options: ModelPickerOptions): ModelPickerHandle 
   const catalogLoading = new Map<ProviderId, symbol>();
   const uid = `model-menu-${++pickerCount}`;
   const panel = document.createElement('section');
-  panel.className = 'model-menu floating-menu';
+  // WahCode: search behind an icon, and one size for every tab.
+  const sourcesView = listsModelSources();
+  panel.className = `model-menu floating-menu${sourcesView ? ' model-menu-sources' : ''}`;
   panel.setAttribute('role', 'dialog');
   panel.setAttribute('aria-label', 'Harness and model');
   const searchLabel = teams.length ? 'Search models, harnesses and teams' : 'Search models and harnesses';
   panel.innerHTML = `
     <div class="model-menu-search">${icon('search')}<input type="search" role="combobox" aria-expanded="true" aria-autocomplete="list" aria-controls="${uid}-list" aria-label="${searchLabel}" autocomplete="off" spellcheck="false" maxlength="200"><kbd aria-hidden="true">Esc</kbd></div>
     <div class="model-menu-body">
+      ${sourcesView ? `<button type="button" class="model-menu-find" aria-label="Search models" title="Search models" aria-expanded="false">${icon('search')}</button>` : ''}
       <div class="model-menu-rail" role="tablist" aria-orientation="horizontal" aria-label="Harnesses"></div>
       <div class="model-menu-back" hidden></div>
       <div class="model-menu-sort" role="group" aria-label="Sort models" hidden>
@@ -134,6 +148,7 @@ export function openModelPicker(options: ModelPickerOptions): ModelPickerHandle 
   const back = panel.querySelector<HTMLElement>('.model-menu-back')!;
   const sortRow = panel.querySelector<HTMLElement>('.model-menu-sort')!;
   const search = panel.querySelector<HTMLInputElement>('input')!;
+  const find = panel.querySelector<HTMLButtonElement>('.model-menu-find');
   const rail = panel.querySelector<HTMLElement>('.model-menu-rail')!;
   const list = panel.querySelector<HTMLElement>('.model-menu-list')!;
   const settings = panel.querySelector<HTMLElement>('.model-menu-settings')!;
@@ -142,6 +157,7 @@ export function openModelPicker(options: ModelPickerOptions): ModelPickerHandle 
   const anchorId = anchor.id;
   const anchorAction = anchor.dataset.action;
   const originalExpanded = anchor.getAttribute('aria-expanded');
+  let searching = false;
   let pending = false;
   let providersStatus = options.loadProviders ? PROVIDERS_LOADING : '';
   let closed = false;
@@ -218,7 +234,7 @@ export function openModelPicker(options: ModelPickerOptions): ModelPickerHandle 
     const edge = below ? rect.bottom + gap : rect.top - gap;
     const room = below ? viewportTop + height - edge - padding : edge - viewportTop - padding;
     const maxHeight = Math.min(MAX_HEIGHT, height - padding * 2, Math.max(160, room));
-    panel.style.width = `${Math.max(0, Math.min(WIDTH, width - padding * 2))}px`;
+    panel.style.width = `${Math.max(0, Math.min(sourcesView ? SOURCES_WIDTH : WIDTH, width - padding * 2))}px`;
     panel.style.maxHeight = `${Math.max(0, maxHeight)}px`;
     panel.style.left = `${Math.max(viewportLeft + padding, Math.min(rect.left, viewportLeft + width - panel.offsetWidth - padding))}px`;
     // Anchor the near edge directly so list and disclosure changes never shift it.
@@ -339,8 +355,14 @@ export function openModelPicker(options: ModelPickerOptions): ModelPickerHandle 
   /** Above the list, so it stays put while the list scrolls. Only a source that charges has anything to sort. */
   function renderSort(group: Group | undefined): boolean {
     const shown = Boolean(group?.source && !group.locked && !group.unavailable && group.models.some(model => model.inputPrice || model.outputPrice));
-    sortRow.hidden = !shown;
-    if (!shown) return false;
+    list.classList.toggle('has-prices', shown);
+    sortRow.hidden = !shown && !sourcesView;
+    if (shown) sortRow.setAttribute('role', 'group');
+    else {
+      sortRow.removeAttribute('role');
+      sortRow.querySelectorAll('button').forEach(button => { button.hidden = true; });
+      return false;
+    }
     sortRow.querySelector('span')!.textContent = group!.about ?? '';
     sortRow.querySelectorAll<HTMLButtonElement>('button').forEach(button => {
       const by = button.dataset.sort as ModelSort['by'];
@@ -348,13 +370,13 @@ export function openModelPicker(options: ModelPickerOptions): ModelPickerHandle 
       button.hidden = by === 'rating' && !group!.models.some(model => model.rating !== undefined);
       button.setAttribute('aria-pressed', String(Boolean(active)));
       button.setAttribute('aria-label', `Sort by ${by}${active ? `, ${active.rising ? 'lowest' : 'highest'} first` : ''}`);
-      button.querySelector('i')!.textContent = active ? active.rising ? '↑' : '↓' : '↕';
+      button.querySelector('i')!.textContent = active ? active.rising ? '↑' : '↓' : '';
     });
     return true;
   }
 
   function railItem(key: string, logo: string, name: string, classes = '', tip = name): string {
-    return `<button type="button" role="tab" class="model-menu-tab${classes}" data-view="${escape(key)}" aria-selected="${key === view}" aria-controls="${uid}-list" aria-label="${escape(name)}" data-tip="${escape(tip)}" title="${escape(tip)}" tabindex="${key === view ? 0 : -1}">${logo}<span class="model-menu-tab-label">${escape(name)}</span></button>`;
+    return `<button type="button" role="tab" class="model-menu-tab${classes}" data-view="${escape(key)}" aria-selected="${key === view}" aria-controls="${uid}-list" aria-label="${escape(name)}" data-tip="${escape(tip)}" title="${escape(tip)}" tabindex="${key === view ? 0 : -1}">${sourcesView && key === view ? '<span class="model-menu-tab-plate"></span>' : ''}${logo}<span class="model-menu-tab-label">${escape(name)}</span></button>`;
   }
 
   function revealTab(): void {
@@ -464,7 +486,7 @@ export function openModelPicker(options: ModelPickerOptions): ModelPickerHandle 
         const visible = sortable && sort ? sortModels(group.models, sort) : orderedModels(group.provider.id, group.models);
         total = visible.length;
         const status = group.locked ? '<span>New task required</span>' : group.failure ? `<span data-tip="${escape(group.failure)}">Unavailable</span>` : group.unavailable ? '<span>Unavailable</span>' : `<span data-catalog-loading="${group.provider.id}" hidden>Loading…</span>`;
-        markup = group.locked || group.unavailable ? `<div class="model-menu-group-heading" role="status">${status}</div>` : status + (group.about && !sortable ? `<div class="model-menu-group-heading"><span>${escape(group.about)}</span></div>` : '');
+        markup = group.locked || group.unavailable ? `<div class="model-menu-group-heading" role="status">${status}</div>` : status + (group.about && !sourcesView ? `<div class="model-menu-group-heading"><span>${escape(group.about)}</span></div>` : '');
         if (group.provider.id === 'local' && !group.failure && !catalogLoading.has('local')) {
           if (!teamSelected && current.provider === 'local' && current.model && current.model !== 'default' && !currentModel().model) {
             const fallback = fallbackModel('local', current.model);
@@ -482,6 +504,9 @@ export function openModelPicker(options: ModelPickerOptions): ModelPickerHandle 
         : '<button type="button" class="secondary-button" data-action="settings-page" data-id="providers">Open Provider Settings</button>';
       markup += `<div class="model-menu-empty">No harnesses are shown. ${settingsLink}</div>`;
     } else if (!total && !markup) markup = '<p class="model-menu-empty">No matching models.</p>';
+    if (sourcesView && !sortable) {
+      sortRow.querySelector('span')!.textContent = query ? `${total} found` : view === 'recent' ? 'Recently used' : destination ? '' : manual?.about ?? manual?.name ?? '';
+    }
     // Loading and saving are in-place updates: retain rows and scroll position.
     const changed = markup !== listMarkup;
     if (changed) { list.innerHTML = markup; listMarkup = markup; }
@@ -539,12 +564,68 @@ export function openModelPicker(options: ModelPickerOptions): ModelPickerHandle 
     setActive(buttons[next]);
   }
 
+  /** WahCode's search field lies over the tabs. It keeps the focus while closed, so typing opens it. */
+  function setSearching(open: boolean): void {
+    if (!find || searching === open) return;
+    searching = open;
+    panel.classList.toggle('is-searching', open);
+    rail.inert = back.inert = open;
+    const label = open ? 'Close search' : 'Search models';
+    find.innerHTML = icon(open ? 'close' : 'search');
+    find.title = label;
+    find.setAttribute('aria-label', label);
+    find.setAttribute('aria-expanded', String(open));
+    if (open) slideIn(search.parentElement!, 24, 0);
+    else slideIn(rail.hidden ? back : rail, -12, 0);
+  }
+
+  function clearSearch(): void {
+    setSearching(false);
+    search.value = '';
+    activeKey = '';
+    renderChoices();
+    search.focus({ preventScroll: true });
+  }
+
+  const tabRects = () => new Map([...rail.querySelectorAll<HTMLElement>('[role="tab"]')].map(tab => [tab.dataset.view!, tab.getBoundingClientRect()]));
+
+  /** The list comes in from the side of the chosen tab. The tabs glide to their new places, and the plate from the last tab to this one. */
+  let switches = 0;
+  function animateSwitch(from: string, before: Map<string, DOMRect>): void {
+    const keys = [...before.keys()];
+    const step = rail.hidden ? 1 : Math.sign(keys.indexOf(view) - keys.indexOf(from)) || -1;
+    slideIn(list, 28 * step);
+    slideIn(sortRow, 28 * step);
+    if (rail.hidden || reducedMotion()) return;
+    const glide = (element: HTMLElement | null, x: number, stretch = 1): void => {
+      if (!element || document.hidden || (!x && stretch === 1)) return;
+      const { keyframes, duration } = springKeyframes({ response: 0.34 }, progress => ({ translate: `${x * (1 - progress)}px`, scale: `${1 + (stretch - 1) * (1 - progress)} 1` }));
+      try { releaseOnEnd(element.animate(keyframes, { duration, easing: 'linear' })); } catch { /* Shown without motion. */ }
+    };
+    const after = tabRects(), old = before.get(from), fits = rail.scrollWidth <= rail.clientWidth;
+    rail.querySelectorAll<HTMLElement>('[role="tab"]').forEach(tab => {
+      const key = tab.dataset.view!, last = before.get(key), now = after.get(key)!;
+      if (!last?.width) return;
+      glide(tab, last.left - now.left);
+      if (key !== view) return;
+      slideIn(tab.querySelector<HTMLElement>('.model-menu-tab-label')!, 0, 0);
+      if (old?.width) glide(tab.querySelector<HTMLElement>('.model-menu-tab-plate'), old.left - last.left, old.width / now.width);
+    });
+    // Tabs that fit must not show a scrollbar just because they pass the edge on their way.
+    if (fits) rail.style.overflowX = 'clip';
+    const run = ++switches;
+    void Promise.allSettled(rail.getAnimations({ subtree: true }).map(animation => animation.finished)).then(() => { if (run === switches) rail.style.overflowX = ''; });
+  }
+
   function showView(key: string, focusTab = false): void {
+    const from = view, before = tabRects();
     if (key.startsWith('h:')) providerView = key;
     view = key;
     activeKey = '';
     if (search.value) search.value = '';
+    setSearching(false);
     renderChoices();
+    if (sourcesView && from !== view) animateSwitch(from, before);
     if (focusTab) rail.querySelector<HTMLElement>(`[data-view="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
     revealTab();
   }
@@ -740,20 +821,25 @@ export function openModelPicker(options: ModelPickerOptions): ModelPickerHandle 
     event.stopPropagation();
     if (expanded) { disclose(); return; }
     // The first Esc clears the query; the next closes.
-    if (search.value) { search.value = ''; activeKey = ''; renderChoices(); search.focus({ preventScroll: true }); return; }
+    if (search.value || searching) { clearSearch(); return; }
     close();
   }
 
   function cycleFocus(backwards: boolean): void {
     if (expanded) disclose();
-    const stops = [search, ...panel.querySelectorAll<HTMLElement>('[role="tab"][tabindex="0"], .model-menu-back button, .model-menu-sort button, [data-action="settings-page"], .model-menu-actions button, .model-menu-setting')]
-      .filter(stop => !stop.closest('[hidden]') && !stop.matches(':disabled,[aria-disabled="true"]'));
+    const stops = [search, ...(find ? [find] : []), ...panel.querySelectorAll<HTMLElement>('[role="tab"][tabindex="0"], .model-menu-back button, .model-menu-sort button, [data-action="settings-page"], .model-menu-actions button, .model-menu-setting')]
+      .filter(stop => !stop.closest('[hidden],[inert]') && !stop.matches(':disabled,[aria-disabled="true"]'));
     const index = stops.findIndex(stop => stop.contains(document.activeElement));
     const next = index < 0 ? (backwards ? stops.length - 1 : 0) : (index + (backwards ? -1 : 1) + stops.length) % stops.length;
     stops[next].focus();
   }
 
-  search.addEventListener('input', () => { activeKey = ''; renderChoices(); });
+  search.addEventListener('input', () => { activeKey = ''; if (search.value) setSearching(true); renderChoices(); });
+  find?.addEventListener('click', () => {
+    if (searching) { clearSearch(); return; }
+    setSearching(true);
+    search.focus({ preventScroll: true });
+  });
   panel.addEventListener('pointerdown', event => {
     lastPointerX = event.clientX;
     lastPointerY = event.clientY;

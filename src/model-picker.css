@@ -129,6 +129,36 @@ html[data-theme] .model-menu-search input{flex:1;min-width:0;padding:0;border:0;
   .model-menu button:focus-visible,.model-menu:has(.model-menu-search input:focus) .model-menu-active{outline-color:CanvasText;outline-style:dashed}
 }
 
+/* WahCode: search waits behind an icon over the tabs, and every tab has the same size. */
+/* The list slides past the edge while the source changes. */
+.model-menu.model-menu-sources{overflow-x:hidden}
+.model-menu-sources{--model-row:max(var(--row-lg),1lh + 8px);--rating-column:2.5rem;--price-column:6.25rem}
+.model-menu-sources .model-menu-body{display:grid;grid-template-columns:minmax(0,1fr) auto;min-height:0}
+.model-menu-sources .model-menu-body>*{grid-column:1/-1}
+.model-menu-sources .model-menu-body>:is(.model-menu-rail,.model-menu-back){grid-area:1/1;border-top:0;padding-top:0;margin-inline-end:0}
+.model-menu-sources .model-menu-find{grid-area:1/2;justify-content:center;width:38px;min-height:30px;margin:0 4px 4px 0;padding:0 0 6px;border-bottom:1px solid var(--ds-border);border-radius:0;color:var(--muted)}
+.model-menu-sources .model-menu-search{position:absolute;z-index:1;top:5px;left:10px;right:48px;min-height:30px;opacity:0;pointer-events:none}
+.model-menu-sources .model-menu-search kbd{display:none}
+.model-menu-sources.is-searching .model-menu-search{opacity:1;pointer-events:auto}
+.model-menu-sources.is-searching :is(.model-menu-rail,.model-menu-back)>*{visibility:hidden}
+.model-menu-sources .model-menu-tab{position:relative;isolation:isolate}
+.model-menu .model-menu-tab:has(>.model-menu-tab-plate){background:none}
+.model-menu-tab-plate{position:absolute;inset:0;z-index:-1;border-radius:inherit;background:var(--ds-fill-hover);transform-origin:0 50%}
+.model-menu-sources .model-menu-list{height:calc(7 * var(--model-row));max-height:none;scrollbar-gutter:stable}
+.model-menu-sources .model-menu-body:has(+.model-menu-actions[hidden]) .model-menu-list{height:calc(7 * var(--model-row) + 30px)}
+
+/* Headings and rows share the same end columns. An arrow hangs outside its column, so it never moves the word. */
+.model-menu.model-menu-sources .model-menu-sort{display:grid;grid-template-columns:minmax(0,1fr) var(--rating-column) var(--price-column) var(--icon-md);gap:8px;margin-inline:0;padding-inline:10px;overflow:hidden;scrollbar-gutter:stable;scrollbar-width:thin}
+.model-menu-sources .model-menu-sort:not([role]) span{grid-column:1/-1}
+.model-menu.model-menu-sources .model-menu-sort button{position:relative;justify-self:center;padding:2px 0}
+.model-menu-sources .model-menu-sort [data-sort=rating]{grid-column:2}
+.model-menu.model-menu-sources .model-menu-sort [data-sort=cost]{grid-column:3;justify-self:end}
+.model-menu.model-menu-sources .model-menu-sort button[aria-pressed=true]{background:none}
+.model-menu-sources .model-menu-sort i{position:absolute;inset-inline-start:calc(100% + 1px)}
+.model-menu-sources .has-prices .model-menu-meta{display:grid;grid-template-columns:var(--rating-column) var(--price-column);max-width:none}
+.model-menu-sources .has-prices .model-menu-rating{grid-column:1;justify-self:center}
+.model-menu-sources .has-prices .model-menu-price{grid-column:2}
+
 /* Composer trigger: logo (or a team's stacked roster), model name, effort word. */
 .model-picker{height:var(--control)}
 .model-picker .model-effort{flex-shrink:0;color:var(--muted)}

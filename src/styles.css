@@ -401,7 +401,7 @@ mark{background:color-mix(in srgb,var(--accent) 45%,transparent);color:inherit;b
 .context-ring-fill{stroke:currentColor}
 .context-ring:focus-visible{outline:2px solid var(--focus);outline-offset:1px}
 @media(forced-colors:active){.context-ring{color:CanvasText}.context-ring-track{stroke:GrayText}}
-.model-picker,.mode-picker{font-size:var(--type-body);color:var(--muted);gap:var(--space-1);white-space:nowrap;padding:5px 3px;border-radius:var(--ds-control-radius)}
+.model-picker,.effort-picker,.mode-picker{font-size:var(--type-body);color:var(--muted);gap:var(--space-1);white-space:nowrap;padding:5px 3px;border-radius:var(--ds-control-radius)}
 .model-picker{min-width:0}
 .model-picker>span:nth-child(2){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .model-picker>.provider-small,.model-picker>.icon,.mode-picker{flex-shrink:0}
@@ -828,8 +828,8 @@ html[data-theme="dark"] .choice-menu-option:focus-visible{background:color-mix(i
 .settings-select>.provider-logo{width:var(--icon-md);height:var(--icon-md)}
 .settings-select>.icon:last-child{--icon-size:var(--icon-sm);--icon-stroke:var(--icon-stroke-sm);color:var(--muted)}
 .wallpaper-customize{margin-top:12px}
-.project-filter[aria-expanded="true"],.model-picker[aria-expanded="true"],.mode-picker[aria-expanded="true"],#team-trigger[aria-expanded="true"],.composer-project[aria-expanded="true"],.settings-select[aria-expanded="true"]{background-color:var(--accent-tint);box-shadow:none}
-.project-filter:not(:disabled):active,.model-picker:not(:disabled):active,.mode-picker:not(:disabled):active,#team-trigger:not(:disabled):active,.composer-project:not(:disabled):active,.settings-select:not(:disabled):active{background-color:color-mix(in srgb,var(--accent) 52%,var(--bg));transition:none}
+.project-filter[aria-expanded="true"],.model-picker[aria-expanded="true"],.effort-picker[aria-expanded="true"],.mode-picker[aria-expanded="true"],#team-trigger[aria-expanded="true"],.composer-project[aria-expanded="true"],.settings-select[aria-expanded="true"]{background-color:var(--accent-tint);box-shadow:none}
+.project-filter:not(:disabled):active,.model-picker:not(:disabled):active,.effort-picker:not(:disabled):active,.mode-picker:not(:disabled):active,#team-trigger:not(:disabled):active,.composer-project:not(:disabled):active,.settings-select:not(:disabled):active{background-color:color-mix(in srgb,var(--accent) 52%,var(--bg));transition:none}
 .mode-picker,.composer-project{padding:6px;border-radius:var(--ds-control-radius)}
 .model-picker{padding:6px;border-radius:var(--ds-control-radius)}
 @media(prefers-reduced-transparency:reduce){.floating-menu{background:var(--bg);backdrop-filter:none;-webkit-backdrop-filter:none}.project-menu-search,.choice-menu-search{background:transparent}}
@@ -898,8 +898,8 @@ html[data-theme="dark"] .drawer-heading{background:var(--panel)}
 html[data-theme="dark"] .command-search input{background:none}
 html[data-theme="dark"] ::-webkit-scrollbar-thumb{background:#55554e}
 html[data-theme="dark"] .project-menu-path{color:var(--muted)}
-html[data-theme="dark"] :is(.project-filter,.model-picker,.mode-picker,#team-trigger,.composer-project,.settings-select)[aria-expanded="true"]{background-color:var(--accent-dim);box-shadow:none}
-html[data-theme="dark"] :is(.project-filter,.model-picker,.mode-picker,#team-trigger,.composer-project,.settings-select):not(:disabled):active{background-color:color-mix(in srgb,var(--accent) 35%,var(--bg))}
+html[data-theme="dark"] :is(.project-filter,.model-picker,.effort-picker,.mode-picker,#team-trigger,.composer-project,.settings-select)[aria-expanded="true"]{background-color:var(--accent-dim);box-shadow:none}
+html[data-theme="dark"] :is(.project-filter,.model-picker,.effort-picker,.mode-picker,#team-trigger,.composer-project,.settings-select):not(:disabled):active{background-color:color-mix(in srgb,var(--accent) 35%,var(--bg))}
 
 html[data-theme="dark"]:is([data-native-material="liquidGlass"],[data-native-material="vibrancy"]) .sidebar{
   --raised:rgb(255 255 255 / .08);--muted:#c4c2b8;--faint:#b3b1a7;

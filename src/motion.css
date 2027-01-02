@@ -88,7 +88,7 @@ button:not(:disabled):active{scale:var(--press)}
 .task-item,.board-card-open,.command-results>button,.command-list button,.model-menu-option,.project-menu-option,.choice-menu-option,.project-menu-open,.prompt-suggestions button,.file-row>button:first-child,.change-file{--press:.985}
 .welcome-project,.breadcrumb>button,.history-notice,.change-group-title button,.activity-heading,.activity-toggle,.message-actions button,.subagents-trigger,.team-progress-worker,.team-progress-more{--press:1}
 /* Menu anchors keep their geometry: a popover is positioned from the trigger's box on press. */
-button[aria-haspopup],.model-picker,.mode-picker,.composer-project,.project-filter,.board-project-filter,.settings-select{--press:1}
+button[aria-haspopup],.model-picker,.effort-picker,.mode-picker,.composer-project,.project-filter,.board-project-filter,.settings-select{--press:1}
 .browser-address button:not(:disabled):active{transform:rotate(90deg) scale(.9)}
 .task-item{transition:background-color var(--ds-ease-out) ease-out,color var(--ds-ease-out) ease-out,scale var(--spring-fast-duration) var(--spring-fast)}
 

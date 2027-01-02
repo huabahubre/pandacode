@@ -41,5 +41,5 @@ html .btw-composer:has(.btw-input:placeholder-shown) .send-button:not(.stop-butt
 /* The side prompt is the main prompt's inner card. */
 html[data-theme] .workspace .btw-composer{border:1px solid var(--ds-border);border-radius:var(--ds-card-radius);background:var(--ds-card-inner);box-shadow:var(--ds-shadow-card)}
 html[data-theme] .workspace .btw-composer:focus-within{border-color:var(--ds-border-strong)}
-.btw-panel .btw-composer :is(.model-picker,.mode-picker){font-size:var(--type-body)}
+.btw-panel .btw-composer :is(.model-picker,.effort-picker,.mode-picker){font-size:var(--type-body)}
 @media(prefers-contrast:more){.btw-head{outline:1px solid var(--border);outline-offset:-1px}html[data-theme] .workspace .btw-composer{border-color:var(--border);box-shadow:none}}

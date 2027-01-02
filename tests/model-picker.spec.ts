@@ -738,6 +738,205 @@ test('OpenCode picker identifies and searches endpoints while selecting the exac
   }));
 });
 
+// The packaged WahCode page carries data-calm-chat (vite.config.ts).
+const packaged = (page: Page) => page.route(url => url.pathname === '/', async route => {
+  const response = await route.fetch();
+  await route.fulfill({ response, body: (await response.text()).replace('<html', '<html data-calm-chat') });
+});
+const sources = [
+  { id: 'openrouter/lab/large', name: 'Large', description: '', inputPrice: 1_250_000, outputPrice: 10_000_000, rating: 61 },
+  { id: 'openrouter/lab/medium', name: 'Medium', description: '', inputPrice: 300_000, outputPrice: 1_200_000, rating: 37 },
+  { id: 'openrouter/lab/small:free', name: 'Small', description: '', inputPrice: 0, outputPrice: 0 },
+  { id: 'openrouter/lab/unpriced', name: 'Unpriced', description: '', inputPrice: 0, outputPrice: 0 },
+  { id: 'opencode/cloud-pickle', name: 'Cloud Pickle', description: '', inputPrice: 0, outputPrice: 0 },
+  { id: 'attic/home-model', name: 'Home Model', description: '', inputPrice: 0, outputPrice: 0, sourceName: 'Attic', atHome: true },
+];
+
+test('WahCode lists Claude Code and one tab per OpenCode source, with where it runs and what it costs', async ({ page }) => {
+  await packaged(page);
+  await page.addInitScript(models => { (window as any).__pickerOpenCode = { models, selectedModelIds: [], error: null }; }, sources);
+  await open(page, '/');
+  const harnesses = picker(page).locator('.model-menu-tab[data-view^="h:"]');
+  await expect(harnesses).toHaveCount(3);
+  expect(await harnesses.evaluateAll(tabs => tabs.map(tab => tab.getAttribute('aria-label') ?? tab.textContent))).toEqual(expect.arrayContaining(['Claude Code', 'Attic', 'OpenRouter']));
+  const heading = picker(page).locator('.model-menu-sort > span');
+  const rows = picker(page).locator('.model-menu-list [role=option]');
+  await expect(heading).toHaveText('Cloud · uses your Claude plan');
+
+  await picker(page).getByRole('tab', { name: 'Attic', exact: true }).click();
+  await expect(heading).toHaveText('Runs at home · free');
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toHaveAccessibleName('Attic · Home Model · Free');
+
+  await picker(page).getByRole('tab', { name: 'OpenRouter', exact: true }).click();
+  await expect(heading).toHaveText('Paid · per 1M tokens in / out');
+  await expect(rows.locator('.model-menu-price')).toHaveText(['$1.25 / $10', '$0.30 / $1.20', 'Free', 'No price listed']);
+  expect(await heading.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+
+  // Mixed lists say what each row costs, Claude's plan included.
+  await search(page).fill('claude');
+  await expect(rows.and(page.locator('[data-provider=claude]')).first().locator('.model-menu-price')).toHaveText('Plan');
+
+  // OpenCode's own cloud stays out, in search too.
+  await search(page).fill('pickle');
+  await expect(rows.and(page.locator('[data-model^="opencode/"]'))).toHaveCount(0);
+  await search(page).fill('home');
+  await picker(page).getByRole('option', { name: 'Attic · Home Model · Free' }).click();
+  await expect.poll(async () => (await task(page)).model).toBe('attic/home-model');
+  await trigger(page).click();
+  await expect(picker(page).getByRole('tab', { selected: true })).toHaveAccessibleName('Attic');
+  await expect(currentOption(page)).toHaveAccessibleName('Attic · Home Model · Free');
+  await expect(picker(page).getByRole('tab', { name: 'Codex', exact: true })).toHaveCount(0);
+
+  // Settings switches a harness on by storing '0'.
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => localStorage.setItem('pandacode.model-picker.hidden.codex', '0'));
+  await trigger(page).click();
+  await expect(picker(page).getByRole('tab', { name: 'Codex', exact: true })).toHaveCount(1);
+});
+
+test('WahCode sorts a paid source by cost and rating, by mouse and keyboard', async ({ page }) => {
+  await packaged(page);
+  await page.addInitScript(models => { (window as any).__pickerOpenCode = { models, selectedModelIds: [], error: null }; }, sources);
+  await open(page, '/');
+  const sorting = picker(page).getByRole('group', { name: 'Sort models' });
+  const names = picker(page).locator('.model-menu-list .model-menu-name');
+  await expect(sorting).toHaveCount(0);
+  await picker(page).getByRole('tab', { name: 'OpenRouter', exact: true }).click();
+  await expect(names).toHaveText(['Large', 'Medium', 'Small', 'Unpriced']);
+  await expect(picker(page).getByRole('option').first()).toHaveAccessibleName('OpenRouter · Large · Rating 61 · $1.25 / $10');
+
+  const cost = sorting.locator('[data-sort=cost]'), rating = sorting.locator('[data-sort=rating]');
+  await expect(cost).toHaveText('Cost');
+  await cost.click();
+  await expect(names).toHaveText(['Small', 'Medium', 'Large', 'Unpriced']);
+  await expect(cost).toHaveText('Cost ↑');
+  await expect(cost).toHaveAccessibleName('Sort by cost, lowest first');
+  await expect(cost).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(names).toHaveText(['Large', 'Medium', 'Small', 'Unpriced']);
+  await expect(cost).toHaveText('Cost ↓');
+  await page.keyboard.press('Shift+Tab');
+  await expect(rating).toBeFocused();
+  await page.keyboard.press('Space');
+  await expect(cost).toHaveText('Cost');
+  await expect(rating).toHaveText('Rating ↓');
+  await rating.click();
+  await expect(names).toHaveText(['Medium', 'Large', 'Small', 'Unpriced']);
+
+  // The order stays for the next opening; a third click turns it off.
+  await page.keyboard.press('Escape');
+  await trigger(page).click();
+  await picker(page).getByRole('tab', { name: 'OpenRouter', exact: true }).click();
+  await expect(rating).toHaveText('Rating ↑');
+  await rating.click();
+  await expect(rating).toHaveAttribute('aria-pressed', 'false');
+  await expect(names).toHaveText(['Large', 'Medium', 'Small', 'Unpriced']);
+
+  // Home models and search results have nothing to sort.
+  await picker(page).getByRole('tab', { name: 'Attic', exact: true }).click();
+  await expect(sorting).toHaveCount(0);
+});
+
+test('WahCode keeps one size for every source, opens search on demand and lines its columns up', async ({ page }) => {
+  await packaged(page);
+  await page.addInitScript(models => { (window as any).__pickerOpenCode = { models, selectedModelIds: [], error: null }; }, sources);
+  await open(page, '/');
+  const size = () => picker(page).evaluate(menu => [menu.offsetWidth, menu.offsetHeight]);
+  const first = await size(), find = picker(page).locator('.model-menu-find');
+  for (const name of ['Attic', 'OpenRouter']) {
+    await picker(page).getByRole('tab', { name, exact: true }).click();
+    expect(await size()).toEqual(first);
+  }
+  const edges = (selector: string) => picker(page).locator(selector).first().evaluate(node => { const box = node.getBoundingClientRect(); return [(box.left + box.right) / 2, box.right].map(Math.round); });
+  await picker(page).locator('[data-sort=rating]').click();
+  await expect.poll(async () => (await edges('[data-sort=rating]'))[0] - (await edges('.model-menu-rating'))[0]).toBe(0);
+  expect((await edges('[data-sort=cost]'))[1]).toBe((await edges('.model-menu-price'))[1]);
+
+  await expect(find).toHaveAttribute('aria-expanded', 'false');
+  await find.click();
+  await expect(find).toHaveAttribute('aria-expanded', 'true');
+  await expect(search(page)).toBeFocused();
+  await page.keyboard.type('home');
+  await expect(picker(page).getByRole('option')).toHaveCount(1);
+  expect(await size()).toEqual(first);
+  await page.keyboard.press('Escape');
+  await expect(find).toHaveAttribute('aria-expanded', 'false');
+  await expect(search(page)).toHaveValue('');
+  await expect(picker(page)).toBeVisible();
+  // Typing alone opens it too.
+  await page.keyboard.type('h');
+  await expect(find).toHaveAttribute('aria-expanded', 'true');
+});
+
+test('WahCode sets the effort with a slider next to the model', async ({ page }) => {
+  await packaged(page);
+  await open(page, '/');
+  await expect(effort(page)).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  const button = page.locator('#effort-picker-trigger'), menu = page.getByRole('dialog', { name: 'Reasoning effort' }), slider = menu.getByRole('slider', { name: 'Reasoning effort' });
+  const saved = async () => (await task(page)).reasoningEffort ?? null;
+  await expect(button).toHaveAccessibleName('Effort: Default');
+  await button.click();
+  await expect(slider).toBeFocused();
+  await expect(slider).toHaveAttribute('aria-valuetext', 'Default · Medium');
+  await expect(menu.getByRole('button', { name: 'Use default' })).toBeHidden();
+
+  // Pressing the stop where Default rests chooses it.
+  const box = (await slider.boundingBox())!;
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await expect.poll(saved).toBe('medium');
+  await page.keyboard.press('ArrowRight');
+  await expect.poll(saved).toBe('high');
+  await expect(slider).toHaveAttribute('aria-valuetext', 'High');
+  await expect(button).toHaveAccessibleName('Effort: High');
+  await page.mouse.move(box.x + box.width - 4, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 4, box.y + box.height / 2, { steps: 5 });
+  await expect(slider).toHaveAttribute('aria-valuetext', 'Low');
+  expect(await saved()).toBe('high');
+  await page.mouse.up();
+  await expect.poll(saved).toBe('low');
+
+  // A failed save goes back to what is saved and says so.
+  await page.evaluate(() => { (window as any).__failEffort = true; });
+  await page.keyboard.press('End');
+  await expect(menu.getByRole('alert')).toHaveText('Cannot save effort.');
+  await expect(slider).toHaveAttribute('aria-valuetext', 'Low');
+  await page.evaluate(() => { (window as any).__failEffort = false; });
+  await menu.getByRole('button', { name: 'Use default' }).click();
+  await expect.poll(saved).toBe(null);
+  await expect(menu.getByRole('alert')).toBeHidden();
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeHidden();
+  await expect(button).toBeFocused();
+  await expect(button).toHaveAccessibleName('Effort: Default');
+
+  // A model without levels has nothing to set.
+  await trigger(page).click();
+  await picker(page).getByRole('option', { name: /Claude Haiku 4\.5/ }).click();
+  await expect(button).toBeHidden();
+});
+
+test('WahCode keeps one OpenCode tab without own sources, and a cloud model only while it is in use', async ({ page }) => {
+  await packaged(page);
+  await page.addInitScript(models => { (window as any).__pickerOpenCode = { models, selectedModelIds: [], error: null }; }, sources.filter(model => model.id.startsWith('opencode/')));
+  await open(page, '/');
+  await picker(page).getByRole('tab', { name: 'OpenCode', exact: true }).click();
+  await picker(page).getByRole('option', { name: /Cloud Pickle/ }).click();
+  await expect.poll(async () => (await task(page)).model).toBe('opencode/cloud-pickle');
+  await page.evaluate(models => {
+    (window as any).__pickerOpenCode.models = models;
+    // The app keeps a catalog for a while, so move past that.
+    const now = Date.now;
+    Date.now = () => now() + 24 * 60 * 60 * 1000;
+  }, sources);
+  await trigger(page).click();
+  await expect(picker(page).getByRole('tab', { name: 'Attic', exact: true })).toBeVisible();
+  await expect(picker(page).getByRole('tab', { selected: true })).toHaveAccessibleName('OpenCode');
+  await expect(currentOption(page)).toHaveAttribute('data-model', 'opencode/cloud-pickle');
+});
+
 test('hidden harnesses stay out of the rail, search, Recent and catalog requests', async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem('pandacode.model-picker.hidden.claude', '1');

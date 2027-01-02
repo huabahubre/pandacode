@@ -1,0 +1,35 @@
+/* The composer's effort slider (src/effort-picker.ts). --at is the thumb's place and --energy how lively the level looks. */
+.effort-slider{--tone:var(--muted);--knob:22px;display:flex;flex-direction:column;padding:8px 10px;user-select:none}
+.effort-slider[data-tone="low"]{--tone:var(--ds-tone-edit)}
+.effort-slider[data-tone="medium"]{--tone:var(--ds-tone-plan)}
+.effort-slider[data-tone="high"]{--tone:var(--ds-tone-team)}
+.effort-slider[data-tone="xhigh"]{--tone:var(--ds-tone-worktree)}
+.effort-slider[data-tone="max"]{--tone:var(--ds-tone-full)}
+.effort-head{display:flex;align-items:baseline;gap:8px;min-height:28px}
+.effort-head>span{color:var(--muted);font-size:var(--type-body);line-height:var(--type-body-leading)}
+.effort-name{flex:1;font-size:var(--type-subheading);line-height:var(--type-subheading-leading);font-weight:var(--type-subheading-weight);color:var(--text);white-space:nowrap}
+.effort-reset{height:28px;padding:0 8px;border-radius:var(--ds-control-radius);background:transparent;color:var(--muted);font-size:var(--type-meta);line-height:var(--type-meta-leading)}
+.effort-reset:hover{background:var(--ds-row-hover);color:var(--text)}
+.effort-waves{position:relative;height:44px;margin:4px 0;overflow:hidden;color:var(--tone);scale:1 calc(.12 + var(--energy) * .88);transition:scale var(--spring-fast-duration) var(--spring-fast),color var(--ds-ease-out) ease-out,opacity var(--ds-ease-out) ease-out}
+.effort-waves svg{position:absolute;inset:0 auto 0 0;width:200%;height:100%;transition:opacity var(--ds-ease-out) ease-out}
+.effort-waves path{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;vector-effect:non-scaling-stroke}
+.effort-track{position:relative;height:var(--knob)}
+.effort-rail{position:absolute;inset:8px 0;overflow:hidden;border-radius:var(--radius-full);background:var(--ds-track-strong)}
+.effort-fill{position:absolute;inset:0;background:var(--tone);border-radius:inherit;translate:calc((var(--at) - 1) * (100% - var(--knob)) - var(--knob) / 2) 0;transition:translate var(--spring-fast-duration) var(--spring-fast),background-color var(--ds-ease-out) ease-out}
+.effort-stop{position:absolute;top:calc(50% - 2px);left:calc(var(--knob) / 2 - 2px + var(--at) * (100% - var(--knob)));width:4px;height:4px;border-radius:50%;background:var(--text);opacity:.35}
+.effort-carriage{position:absolute;inset:0 var(--knob) 0 0;translate:calc(var(--at) * 100%) 0;transition:translate var(--spring-fast-duration) var(--spring-fast);pointer-events:none}
+.effort-thumb{position:absolute;inset:0 auto 0 0;width:var(--knob);border-radius:50%;background:var(--bg);border:2px solid var(--tone);box-shadow:var(--ds-shadow-raised);transition:border-color var(--ds-ease-out) ease-out,scale var(--spring-fast-duration) var(--spring-fast)}
+.effort-track:hover .effort-thumb{scale:1.08}
+.effort-track:active .effort-thumb{scale:1.18}
+.effort-track>input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+.effort-track>input::-webkit-slider-thumb{width:var(--knob);height:var(--knob)}
+.effort-track:has(input:focus-visible) .effort-thumb{outline:2px solid var(--focus);outline-offset:2px}
+.effort-slider[data-default] :is(.effort-waves,.effort-fill){opacity:.45}
+.effort-ends{display:flex;justify-content:space-between;margin-top:6px;color:var(--muted);font-size:var(--type-caption);line-height:var(--type-caption-leading)}
+.effort-slider .choice-menu-error{margin:6px 0 0}
+@media(prefers-reduced-motion:no-preference){
+  .effort-waves svg{animation:effort-wave 9s linear infinite}
+  .effort-waves svg:nth-child(2){animation-duration:13s;animation-direction:reverse}
+  .effort-waves svg:nth-child(3){animation-duration:6.5s}
+}
+@keyframes effort-wave{to{translate:-50% 0}}

@@ -43,6 +43,14 @@ export interface ProviderModel {
   localHostName?: string;
   localHostScope?: 'loopback' | 'lan' | 'external';
   localHostBuiltin?: boolean;
+  /** Catalog price in millionths of a dollar per million tokens; 0 can also mean the catalog lists none. */
+  inputPrice?: number;
+  outputPrice?: number;
+  /** OpenRouter models only: Artificial Analysis' intelligence index, 0 to 100. Most models have none. */
+  rating?: number;
+  /** The endpoint's name in the user's OpenCode configuration, and whether it is on this computer or a private network. */
+  sourceName?: string;
+  atHome?: boolean;
 }
 export interface Provider { id: ProviderId; name: string; installed: boolean; path: string | null; version: string; models: ProviderModel[]; }
 export interface GitFile { path: string; index: string; working: string; }

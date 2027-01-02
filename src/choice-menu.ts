@@ -123,6 +123,8 @@ type ChoiceMenuOptions = {
   actions?: boolean;
   searchPlaceholder?: string;
   width?: number;
+  /** Shown in place of the list (`items` stays empty); it saves and reports errors itself. */
+  content?: HTMLElement;
 };
 
 /** A bounded, transient menu. Callbacks own all application changes. */
@@ -266,7 +268,7 @@ export function openChoiceMenu(options: ChoiceMenuOptions): () => void {
     buttons.forEach((button, index) => { button.disabled = pending || Boolean(items[index].disabled); });
     if (search) search.disabled = pending;
     list.setAttribute('aria-busy', String(pending));
-    status.textContent = pending ? 'Applying…' : !items.length ? search?.value.trim() ? 'No matching options.' : 'No options available.' : matches > items.length ? `Showing ${items.length} of ${matches} options.${search ? ' Search to narrow the list.' : ''}` : '';
+    status.textContent = options.content ? '' : pending ? 'Applying…' : !items.length ? search?.value.trim() ? 'No matching options.' : 'No options available.' : matches > items.length ? `Showing ${items.length} of ${matches} options.${search ? ' Search to narrow the list.' : ''}` : '';
     status.hidden = !status.textContent;
     position();
   }
@@ -330,6 +332,7 @@ export function openChoiceMenu(options: ChoiceMenuOptions): () => void {
     if (isImeKey(event)) return;
     // Restore the trigger before the browser's default Tab step, so the menu
     // does not jump to the end of the body or trap focus in a parent dialog.
+    if (options.content) return;
     if (event.key === 'Tab') { close(); return; }
     if (pending) return;
     const enabled = buttons.flatMap((button, index) => button.disabled ? [] : [index]);
@@ -385,12 +388,13 @@ export function openChoiceMenu(options: ChoiceMenuOptions): () => void {
   anchor.setAttribute('aria-expanded', 'true');
   anchor.setAttribute('aria-controls', panel.id);
   (anchor.closest('dialog[open]') ?? document.body).append(panel);
+  if (options.content) list.replaceWith(options.content);
   renderChoices();
   if (closed) return () => {};
   showPopover(panel, anchor);
   if (search) search.focus({ preventScroll: true });
   else if (active >= 0 && buttons[active] && !buttons[active].disabled) focusItem(active);
-  else panel.focus({ preventScroll: true });
+  else (options.content?.querySelector('input') ?? panel).focus({ preventScroll: true });
   document.addEventListener('pointerdown', onOutside, true);
   document.addEventListener('focusin', onFocusIn, true);
   document.addEventListener('keydown', onEscape, true);

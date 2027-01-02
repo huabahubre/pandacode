@@ -458,11 +458,8 @@ export function mountProviderSettings(host: HTMLElement, saved: () => Promise<un
   const change = (event: Event) => {
     const target = event.target as HTMLElement;
     if (target instanceof HTMLInputElement && target.dataset.modelPickerShow) {
-      const key = modelPickerVisibilityKey(target.dataset.modelPickerShow as ProviderId);
-      try {
-        if (target.checked) localStorage.removeItem(key);
-        else localStorage.setItem(key, '1');
-      } catch (error) { target.checked = !target.checked; message(errorText(error), true); }
+      try { localStorage.setItem(modelPickerVisibilityKey(target.dataset.modelPickerShow as ProviderId), target.checked ? '0' : '1'); }
+      catch (error) { target.checked = !target.checked; message(errorText(error), true); }
       return;
     }
     // A saving secret is typed into a password field so it is not shoulder-surfed, mirroring connections.

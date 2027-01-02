@@ -452,6 +452,7 @@ fn parse_models(snapshot: &Value) -> Result<Vec<ModelInfo>, String> {
                 .filter(|n| *n > 0 && *n <= 1_000_000_000),
             image_input: input["supportsImage"] == true,
             disabled_reason,
+            ..Default::default()
         });
     }
     Ok(models)

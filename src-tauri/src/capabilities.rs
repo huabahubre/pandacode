@@ -263,6 +263,46 @@ fn read_json(path: &Path) -> Option<Value> {
     serde_json::from_str(&crate::vsix_themes::strip_jsonc(&fs::read_to_string(path).ok()?)).ok()
 }
 
+/// OpenCode merges every one of these that exists, `.jsonc` included.
+fn opencode_configs(home: &Path) -> Vec<(PathBuf, &'static str)> {
+    vec![
+        (home.join(".config/opencode/config.json"), "~/.config/opencode/config.json"),
+        (home.join(".config/opencode/opencode.json"), "~/.config/opencode/opencode.json"),
+        (home.join(".config/opencode/opencode.jsonc"), "~/.config/opencode/opencode.jsonc"),
+        (home.join(".opencode/opencode.json"), "~/.opencode/opencode.json"),
+    ]
+}
+
+/// The user's own OpenCode endpoints: ID to display name and whether it is at home.
+/// The address and key are read here and go no further.
+pub(crate) fn opencode_sources() -> BTreeMap<String, (Option<String>, bool)> {
+    dirs::home_dir().map(|home| opencode_sources_in(&home)).unwrap_or_default()
+}
+
+fn opencode_sources_in(home: &Path) -> BTreeMap<String, (Option<String>, bool)> {
+    let mut sources = BTreeMap::<String, (Option<String>, bool)>::new();
+    for config in opencode_configs(home).iter().filter_map(|(path, _)| read_json(path)) {
+        for (id, provider) in config["provider"].as_object().into_iter().flatten() {
+            let source = sources.entry(id.clone()).or_default();
+            if let Some(name) = provider["name"].as_str().and_then(safe_label) {
+                source.0 = Some(name);
+            }
+            if let Some(url) = provider["options"]["baseURL"].as_str() {
+                source.1 = at_home(url);
+            }
+        }
+    }
+    sources
+}
+
+/// This computer or a private network. A public name stays "away" even if it leads home.
+fn at_home(url: &str) -> bool {
+    let Ok(url) = reqwest::Url::parse(url) else { return false };
+    let host = url.host_str().unwrap_or_default().trim_matches(['[', ']']);
+    host == "localhost"
+        || host.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.to_canonical().is_loopback() || crate::remote::routes::private(ip))
+}
+
 fn read_text(path: &Path) -> Option<String> {
     let metadata = fs::metadata(path).ok()?;
     if !metadata.is_file() || metadata.len() > MAX_CONFIG_BYTES {
@@ -501,13 +541,7 @@ fn scan_harness_configs(
             }
         }
         "opencode" => {
-            // OpenCode merges every one of these that exists, `.jsonc` included.
-            let mut files = vec![
-                (home.join(".config/opencode/config.json"), "~/.config/opencode/config.json"),
-                (home.join(".config/opencode/opencode.json"), "~/.config/opencode/opencode.json"),
-                (home.join(".config/opencode/opencode.jsonc"), "~/.config/opencode/opencode.jsonc"),
-                (home.join(".opencode/opencode.json"), "~/.opencode/opencode.json"),
-            ];
+            let mut files = opencode_configs(home);
             if let Some(project) = project {
                 files.push((project.join("opencode.json"), "Project opencode.json"));
                 files.push((project.join("opencode.jsonc"), "Project opencode.jsonc"));
@@ -824,6 +858,30 @@ mod tests {
         ));
         fs::create_dir_all(&path).unwrap();
         path
+    }
+
+    #[test]
+    fn opencode_sources_know_names_and_home_but_not_addresses() {
+        let home = fixture_home("opencode-sources");
+        let folder = home.join(".config/opencode");
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join("opencode.json"), r#"{"provider": {
+            "attic": {"name": "Attic", "options": {"baseURL": "http://10.1.2.3:8080/v1", "apiKey": "secret"}},
+            "desk": {"options": {"baseURL": "http://localhost:1234/v1"}},
+            "cloud": {"name": "Cloud", "options": {"baseURL": "https://models.example.com/v1"}},
+            "router": {"models": {}}
+        }}"#).unwrap();
+        // Later files win field by field, as OpenCode merges them.
+        fs::write(folder.join("opencode.jsonc"), r#"{"provider": {"attic": {"name": "Loft"}}} // renamed"#).unwrap();
+        let sources = opencode_sources_in(&home);
+        let entry = |id: &str| sources[id].clone();
+        assert_eq!(entry("attic"), (Some("Loft".into()), true));
+        assert_eq!(entry("desk"), (None, true));
+        assert_eq!(entry("cloud"), (Some("Cloud".into()), false));
+        assert_eq!(entry("router"), (None, false));
+        fs::remove_dir_all(home).unwrap();
+        assert!(at_home("http://[fd00::1]:8080/v1") && at_home("http://[::1]/v1"));
+        assert!(!at_home("http://8.8.8.8/v1") && !at_home("{env:MODEL_URL}") && !at_home("https://10.example.com"));
     }
 
     #[test]

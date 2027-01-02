@@ -118,19 +118,19 @@ html[data-theme="dark"] .conversation-pane .composer{--composer-tint:2%}
 .conversation-pane .composer-tray .composer-tools{flex:0 1 auto;gap:4px}
 .conversation-pane .composer-tray:has(.branch-chip) .composer-tools{margin-inline-end:auto}
 .conversation-pane .composer-tray .context-ring{width:36px;height:36px}
-.conversation-pane .composer-tray :is(.model-picker,.mode-picker,.composer-team-button,.composer-saver-button,.composer-council-button){height:36px;padding:0 8px;gap:7px;border-radius:var(--ds-control-radius);background:transparent;color:var(--muted);font-size:var(--type-body);font-weight:var(--weight-medium);box-shadow:none;transition:background-color var(--ds-ease-out) ease-out,color var(--ds-ease-out) ease-out,scale var(--spring-fast-duration) var(--spring-fast)}
+.conversation-pane .composer-tray :is(.model-picker,.effort-picker,.mode-picker,.composer-team-button,.composer-saver-button,.composer-council-button){height:36px;padding:0 8px;gap:7px;border-radius:var(--ds-control-radius);background:transparent;color:var(--muted);font-size:var(--type-body);font-weight:var(--weight-medium);box-shadow:none;transition:background-color var(--ds-ease-out) ease-out,color var(--ds-ease-out) ease-out,scale var(--spring-fast-duration) var(--spring-fast)}
 .conversation-pane .composer-tray .composer-design-mode-button{height:36px;padding:0 8px;gap:7px;border-radius:var(--ds-control-radius);background:transparent;color:var(--muted);font-size:var(--type-body);font-weight:var(--weight-medium);box-shadow:none;transition:background-color var(--ds-ease-out) ease-out,color var(--ds-ease-out) ease-out,scale var(--spring-fast-duration) var(--spring-fast)}
-.conversation-pane .composer-tray :is(.model-picker,.mode-picker,.composer-team-button,.composer-saver-button,.composer-council-button,.composer-design-mode-button):not(:disabled):hover,
-.conversation-pane .composer-tray :is(.model-picker,.mode-picker,.composer-team-button,.composer-saver-button,.composer-council-button,.composer-design-mode-button)[aria-expanded="true"]{background:var(--ds-row-hover);color:var(--text);transition-duration:var(--ds-ease-in),var(--ds-ease-in),var(--spring-fast-duration)}
+.conversation-pane .composer-tray :is(.model-picker,.effort-picker,.mode-picker,.composer-team-button,.composer-saver-button,.composer-council-button,.composer-design-mode-button):not(:disabled):hover,
+.conversation-pane .composer-tray :is(.model-picker,.effort-picker,.mode-picker,.composer-team-button,.composer-saver-button,.composer-council-button,.composer-design-mode-button)[aria-expanded="true"]{background:var(--ds-row-hover);color:var(--text);transition-duration:var(--ds-ease-in),var(--ds-ease-in),var(--spring-fast-duration)}
 /* Open or pressed is neutral, never the accent: the id in :is() outranks the accent rules in styles.css and wallpapers.css, which carry #team-trigger. */
-html[data-theme] .workspace .conversation-pane .composer-tray :is(#model-picker-trigger,.model-picker,.mode-picker,.composer-team-button,.composer-saver-button,.composer-council-button,.composer-design-mode-button):is([aria-expanded="true"],:not(:disabled):active){background:var(--ds-row-press);color:var(--text);box-shadow:none}
-.conversation-pane .composer-tray :is(.model-picker,.mode-picker,.composer-team-button,.composer-saver-button,.composer-council-button,.composer-design-mode-button) .icon{--icon-size:var(--ds-icon-tray);--icon-stroke:var(--icon-stroke-lg);color:inherit}
+html[data-theme] .workspace .conversation-pane .composer-tray :is(#model-picker-trigger,.model-picker,.effort-picker,.mode-picker,.composer-team-button,.composer-saver-button,.composer-council-button,.composer-design-mode-button):is([aria-expanded="true"],:not(:disabled):active){background:var(--ds-row-press);color:var(--text);box-shadow:none}
+.conversation-pane .composer-tray :is(.model-picker,.effort-picker,.mode-picker,.composer-team-button,.composer-saver-button,.composer-council-button,.composer-design-mode-button) .icon{--icon-size:var(--ds-icon-tray);--icon-stroke:var(--icon-stroke-lg);color:inherit}
 .conversation-pane .composer-tray .mode-picker>.icon:last-child,.conversation-pane .composer-tray .composer-team-button>.icon:last-child:not(:first-child){display:none}
 .conversation-pane .composer-tray .model-picker>.icon:last-child{width:var(--icon-xs);height:var(--icon-xs);color:var(--muted)}
 .conversation-pane .composer-tray .model-picker>.provider-small{display:inline-grid;place-items:center}
 .conversation-pane .composer-tray .model-picker :is(.provider-small,.provider-small .provider-logo){width:var(--icon-lg);height:var(--icon-lg)}
 /* Locked during a run, the tray still reads as the reference's muted labels; only the pointer and the hover go. */
-html[data-theme] .workspace .conversation-pane .composer-tray :is(.model-picker,.mode-picker):disabled{opacity:1;color:var(--muted)}
+html[data-theme] .workspace .conversation-pane .composer-tray :is(.model-picker,.effort-picker,.mode-picker):disabled{opacity:1;color:var(--muted)}
 /* Access mode: the icon says it. Standard stays neutral; Approve for me carries the same trust as Accept edits. */
 .conversation-pane .composer-tray .mode-picker[data-mode="plan"]{--mode-tone:var(--ds-tone-plan)}
 .conversation-pane .composer-tray .mode-picker:is([data-mode="auto"],[data-mode="review"]){--mode-tone:var(--ds-tone-edit)}
@@ -159,6 +159,10 @@ html[data-theme] .workspace .conversation-pane .composer-tray :is(#team-trigger,
 /* The model item always keeps its name, truncating last; a narrow composer drops the effort's label. */
 .conversation-pane .composer-tray .model-picker{flex:0 1 auto;min-width:0;color:var(--text);gap:8px}
 .conversation-pane .composer-tray .model-detail{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:inherit}
+/* WahCode: the effort button, an icon alone in a narrow composer. */
+.conversation-pane .composer-tray .effort-picker{flex:none;white-space:nowrap}
+.conversation-pane .composer-tray .effort-picker[hidden]{display:none}
+@container composer (max-width:560px){.conversation-pane .composer-tray .effort-picker>span{display:none}}
 @container composer (max-width:980px){
   .conversation-pane .composer-tray :is(.model-effort,.team-model-count){display:none}
   .conversation-pane .composer-tray .model-effort-pill{margin-left:0}

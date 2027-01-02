@@ -908,6 +908,21 @@ pub struct ModelInfo {
     /// row, disabled, with this as the reason.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub disabled_reason: Option<String>,
+    /// The catalog's price in millionths of a dollar per million tokens. Zero also
+    /// covers "not listed": OpenCode reports 0 for both.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub input_price: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub output_price: Option<u64>,
+    /// OpenRouter models only: Artificial Analysis' intelligence index, 0 to 100.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rating: Option<u8>,
+    /// The endpoint's display name from the user's OpenCode configuration.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source_name: Option<String>,
+    /// The configured endpoint is this computer or a private network address.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub at_home: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -2067,6 +2082,36 @@ async fn opencode_v2_api_catalog_in(path: &Path, app_data: Option<&Path>) -> Res
     parsed
 }
 
+/// OpenCode prices are dollars per million tokens; keep them whole in millionths.
+fn token_price(value: &Value) -> Option<u64> {
+    value.as_f64().filter(|price| (0.0..1_000_000.0).contains(price)).map(|price| (price * 1_000_000.0).round() as u64)
+}
+
+/// Name each configured endpoint and mark the ones at home. Neither its address nor
+/// its key leaves this function's caller.
+fn label_sources(models: &mut [ModelInfo], sources: &std::collections::BTreeMap<String, (Option<String>, bool)>) {
+    for model in models {
+        if let Some((name, at_home)) = model.id.split_once('/').and_then(|(endpoint, _)| sources.get(endpoint)) {
+            model.source_name = name.clone();
+            model.at_home = *at_home;
+        }
+    }
+}
+
+/// Rate the OpenRouter models. Only the model list asks for this: it is a network request,
+/// which `list_model_catalog` and its other callers must not make.
+pub(crate) async fn rate_openrouter(models: &mut [ModelInfo]) {
+    if models.iter().any(|model| model.id.starts_with("openrouter/")) {
+        apply_ratings(models, &crate::jev_decisions::models::ratings().await);
+    }
+}
+
+fn apply_ratings(models: &mut [ModelInfo], ratings: &std::collections::HashMap<String, u8>) {
+    for model in models {
+        model.rating = model.id.strip_prefix("openrouter/").and_then(|id| ratings.get(id)).copied();
+    }
+}
+
 /// Whitelist fields: entries also carry `settings` and `headers` from the user's
 /// configuration, which must never cross into the webview.
 fn parse_opencode_v2_models(bytes: &[u8]) -> Result<Vec<ModelInfo>, String> {
@@ -2105,6 +2150,8 @@ fn parse_opencode_v2_models(bytes: &[u8]) -> Result<Vec<ModelInfo>, String> {
                     .collect(),
                 default_reasoning_effort: None,
                 context_window: entry["limit"]["context"].as_u64().filter(|n| *n > 0 && *n <= 1_000_000_000),
+                input_price: token_price(&entry["cost"][0]["input"]),
+                output_price: token_price(&entry["cost"][0]["output"]),
                 id,
                 ..ModelInfo::default()
             })
@@ -2152,7 +2199,12 @@ pub(crate) async fn list_model_catalog(
         "claude" => claude_models(&path).await,
         "codex" => codex_models(&path).await,
         "kimi" => kimi_models::list(&path).await,
-        "opencode" => opencode_catalog(&path).await,
+        "opencode" => {
+            let mut models = opencode_catalog(&path).await?;
+            let sources = crate::blocking(|| Ok(crate::capabilities::opencode_sources())).await?;
+            label_sources(&mut models, &sources);
+            Ok(models)
+        }
         "glm" => Ok(glm::models()),
         "antigravity" => acp::models(&path).await,
         "grok" => acp::grok_models(&path).await,
@@ -6845,8 +6897,40 @@ echo --include-hook-events
         assert_eq!(efforts, ["low", "medium", "high", "xhigh", "max"]);
         assert_eq!(parsed[2].name, "Flint 40B Free");
         assert_eq!(parsed[2].context_window, Some(262144));
+        assert_eq!((parsed[2].input_price, parsed[2].output_price), (Some(0), Some(0)));
         let visible = serde_json::to_string(&parsed).unwrap();
         assert!(!visible.contains("apiKey") && !visible.contains("baseURL"));
+    }
+
+    #[test]
+    fn opencode_sources_name_their_models_and_mark_home() {
+        let mut models: Vec<_> = ["default", "attic/small", "router/vendor/large"]
+            .map(|id| super::ModelInfo { id: id.into(), ..Default::default() }).into();
+        let sources = [("attic".to_owned(), (Some("Attic".to_owned()), true))].into();
+        super::label_sources(&mut models, &sources);
+        assert_eq!((models[1].source_name.as_deref(), models[1].at_home), (Some("Attic"), true));
+        for other in [&models[0], &models[2]] {
+            assert_eq!((other.source_name.as_deref(), other.at_home), (None, false));
+        }
+    }
+
+    #[test]
+    fn ratings_reach_only_openrouter_models() {
+        let mut models: Vec<_> = ["openrouter/lab/large", "openrouter/lab/small", "attic/lab/large"]
+            .map(|id| super::ModelInfo { id: id.into(), ..Default::default() }).into();
+        super::apply_ratings(&mut models, &[("lab/large".to_owned(), 61)].into());
+        assert_eq!(models.iter().map(|model| model.rating).collect::<Vec<_>>(), [Some(61), None, None]);
+    }
+
+    #[test]
+    fn token_prices_stay_whole_and_reject_nonsense() {
+        let price = |text: &str| super::token_price(&serde_json::from_str(text).unwrap());
+        assert_eq!(price("0.075"), Some(75_000));
+        assert_eq!(price("40"), Some(40_000_000));
+        assert_eq!(price("0"), Some(0));
+        for bad in ["-1", "null", "\"3\"", "1e12"] {
+            assert_eq!(price(bad), None, "{bad}");
+        }
     }
 
     #[test]

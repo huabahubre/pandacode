@@ -56,6 +56,8 @@ fn parse(bytes: &[u8]) -> Result<Vec<ModelInfo>, String> {
             context_window: entry["limit"]["context"]
                 .as_u64()
                 .filter(|n| *n > 0 && *n <= 1_000_000_000),
+            input_price: super::token_price(&entry["cost"]["input"]),
+            output_price: super::token_price(&entry["cost"]["output"]),
             ..ModelInfo::default()
         });
     }
@@ -227,6 +229,12 @@ mod tests {
         assert_eq!(parsed[1].reasoning_efforts.iter().map(|e| e.id.as_str()).collect::<Vec<_>>(), ["low", "high"]);
         assert!(!serde_json::to_string(&parsed).unwrap().contains("SECRET"));
         assert_eq!(parsed[2].name, "Other model");
+        assert_eq!((parsed[2].input_price, parsed[2].output_price), (None, None));
+    }
+    #[test]
+    fn prices_come_from_the_catalog() {
+        let parsed = parse(b"router/large\n{\"cost\":{\"input\":2.5,\"output\":15,\"cache\":{\"read\":0.25,\"write\":0}}}\n").unwrap();
+        assert_eq!((parsed[1].input_price, parsed[1].output_price), (Some(2_500_000), Some(15_000_000)));
     }
     /// Recorded from `opencode models --verbose` 1.19.0 (trimmed).
     #[test]
